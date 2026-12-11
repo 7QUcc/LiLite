@@ -15,6 +15,9 @@ on:
       target_ref:
         type: string
         default: ""
+      runner:
+        type: string
+        default: "macos-26-intel"
   workflow_dispatch:
     inputs:
       publish_release:
@@ -25,6 +28,13 @@ on:
         description: "Optional custom release tag (leave blank to auto-number v<ver>.<run>)"
         type: string
         default: ""
+      runner:
+        description: "GitHub macOS runner label (macos-26-intel avoids arm64 queue timeouts)"
+        type: choice
+        default: "macos-26-intel"
+        options:
+          - macos-26-intel
+          - macos-26
 
 permissions:
   contents: write
@@ -34,14 +44,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package-tests:
-    name: Swift Package Tests (SignKit & ArchiveKit)
-    runs-on: macos-26
+  build-ios-ipa:
+    name: Test, Build & Release Unsigned iOS IPA
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_ref || github.sha }}
+          fetch-depth: 20
 
       - name: Select latest Xcode
         run: |
@@ -57,25 +68,6 @@ jobs:
 
       - name: Test ArchiveKit (PortableArchive + IPAArchive)
         run: swift test --package-path ArchiveKit
-
-  build-ios-ipa:
-    name: Build & Release Unsigned iOS IPA
-    runs-on: macos-26
-    needs: package-tests
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target_ref || github.sha }}
-          fetch-depth: 20
-
-      - name: Select latest Xcode
-        run: |
-          BEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$BEST" ]; then
-            sudo xcode-select -s "$BEST/Contents/Developer"
-          fi
-          xcodebuild -version
 
       - name: Install MediaKit build dependencies
         run: |
