@@ -10,6 +10,7 @@ struct SharedFollowing: View {
   @EnvironmentObject private var accounts: AccountContext
   @State private var remoteName: String?
   @State private var total: Int?
+  @State private var selectedCreator: Creator?
   private var navigationTitleText: String {
     if alsoFollowsCreator {
       let countText = total.map(String.init) ?? ""
@@ -43,9 +44,12 @@ struct SharedFollowing: View {
         let nextCursor: String? = (!rows.isEmpty && seen < (r.total ?? 0)) ? "\(page+1):\(seen)" : nil
         return Page(items: rows, next: nextCursor)
       } row: { person in
-        CreatorLink(person: person)
+        CreatorLink(person: person) { selectedCreator = person }
       }
     }.navigationTitle(navigationTitleText)
+    .navigationDestination(item: $selectedCreator) { person in
+      CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
+    }
     .task(id: "\(mid):\(accounts.state.active ?? "")") {
       remoteName = nil
       guard accounts.state.active == uid else { return }

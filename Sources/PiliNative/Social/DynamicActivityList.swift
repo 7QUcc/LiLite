@@ -81,7 +81,7 @@ struct DynamicActivityList: View {
               DynamicDetail(id: r.id)
             } label: {
               Text(nodes.isEmpty && !r.text.isEmpty ? r.text : "查看转发动态").lineLimit(5)
-            }.piliTapFeedback()
+            }
             if !r.person.when.isEmpty {
               Text(r.person.when).font(.caption).foregroundStyle(.secondary)
             }

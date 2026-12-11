@@ -126,6 +126,7 @@ private struct OnlineCreatorBlockList: View {
   @State private var busy = false
   @State private var issue: String?
   @State private var removing: Creator?
+  @State private var selectedCreator: Creator?
   @EnvironmentObject private var accounts: AccountContext
   var body: some View {
     PageList(empty: "黑名单为空", autoMore: true) { cursor in
@@ -138,13 +139,16 @@ private struct OnlineCreatorBlockList: View {
       return Page(items: rows, next: !rows.isEmpty && n * 20 < (r.total ?? 0) ? String(n + 1) : nil)
     } row: { user in
       VStack(alignment: .leading, spacing: 4) {
-        CreatorLink(person: user)
+        CreatorLink(person: user) { selectedCreator = user }
         if let added = MediaStats.published(user.mtime) {
           Text("拉黑于 " + added).font(.caption).foregroundStyle(.secondary).padding(.leading, 56)
         }
       }.swipeActions(allowsFullSwipe: false) { Button("移出黑名单", role: .destructive) { removing = user } }
         .contextMenu { Button("移出黑名单", role: .destructive) { removing = user } }
     }.id(revision).disabled(busy)
+      .navigationDestination(item: $selectedCreator) { person in
+        CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
+      }
       .confirmationDialog("移出在线黑名单？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { user in
         Button("移除 " + (user.uname ?? String(user.mid)), role: .destructive) { Task { await remove(user) } }
       }

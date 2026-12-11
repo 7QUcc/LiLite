@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct Creator: Decodable, Identifiable {
+struct Creator: Decodable, Identifiable, Hashable {
   let mid: Int64
   let uname: String?
   let face: String?
@@ -100,6 +100,7 @@ struct RelationsList: View {
   @EnvironmentObject private var accounts: AccountContext
   @State private var remoteName: String?
   @State private var removing: Creator?
+  @State private var selectedCreator: Creator?
   @State private var revision = 0
   @State private var busy = false
   @State private var issue: String?
@@ -110,9 +111,11 @@ struct RelationsList: View {
       try await BiliAPI.shared.connections(
         uid: uid, fans: fans, page: Int(p ?? "1") ?? 1, term: query, order: order, expectedAccount: accounts.state.active ?? "")
     } row: { person in
-      HStack {
-        CreatorLink(person: person)
-        if !fans && uid == accounts.state.active { CreatorQuickRelation(mid: person.mid, knownFollowing: true) }
+      HStack(spacing: 12) {
+        CreatorLink(person: person) { selectedCreator = person }
+        if !fans && uid == accounts.state.active {
+          CreatorQuickRelation(mid: person.mid, knownFollowing: true).fixedSize()
+        }
       }.swipeActions(edge: .trailing, allowsFullSwipe: false) {
         if fans && uid == accounts.state.active {
           Button("移除粉丝", role: .destructive) { removing = person }.disabled(busy)
@@ -149,12 +152,20 @@ struct RelationsList: View {
     } message: {
       Text(issue ?? "")
     }
-    .onChange(of: accounts.state.active) { _, _ in removing = nil }
-    if fans {
-      list
-    } else {
-      list.searchable(text: $draft, prompt: "搜索关注").onSubmit(of: .search) { query = draft }
-        .onChange(of: draft) { _, s in if s.isEmpty { query = "" } }
+    .onChange(of: accounts.state.active) { _, _ in
+      removing = nil
+      selectedCreator = nil
+    }
+    Group {
+      if fans {
+        list
+      } else {
+        list.searchable(text: $draft, prompt: "搜索关注").onSubmit(of: .search) { query = draft }
+          .onChange(of: draft) { _, s in if s.isEmpty { query = "" } }
+      }
+    }
+    .navigationDestination(item: $selectedCreator) { person in
+      CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
     }
   }
   @MainActor private func remove(_ p: Creator) async {
@@ -169,28 +180,47 @@ struct RelationsList: View {
     } catch { issue = error.localizedDescription }
   }
 }
-struct CreatorLink: View {
+struct CreatorRowLabel: View {
   let person: Creator
   var body: some View {
-    PlainRowLink {
-      CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
-    } label: {
-      HStack(spacing: 12) {
-        SiteThumbnail(url: httpsURL(person.face ?? "")) {
-          $0.resizable().scaledToFill()
-        } placeholder: {
-          Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.quaternary)
-        }.frame(width: 44, height: 44).clipShape(Circle())
-        VStack(alignment: .leading, spacing: 3) {
-          Text(person.uname ?? "\(person.mid)").font(.body.weight(.medium)).lineLimit(1)
-          if let s = person.sign, !s.isEmpty {
-            Text(s).piliFont(.caption).lineLimit(1).foregroundStyle(.secondary)
-          }
+    HStack(spacing: 12) {
+      SiteThumbnail(url: httpsURL(person.face ?? "")) {
+        $0.resizable().scaledToFill()
+      } placeholder: {
+        Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.quaternary)
+      }.frame(width: 44, height: 44).clipShape(Circle())
+      VStack(alignment: .leading, spacing: 3) {
+        Text(person.uname ?? "\(person.mid)")
+          .font(.body.weight(.medium))
+          .foregroundStyle(.primary)
+          .lineLimit(1)
+        if let s = person.sign, !s.isEmpty {
+          Text(s).piliFont(.caption).lineLimit(1).foregroundStyle(.secondary)
         }
-        Spacer(minLength: 0)
       }
-      .padding(.vertical, 2).contentShape(Rectangle())
-    }.piliTapFeedback()
+      Spacer(minLength: 0)
+    }
+    .padding(.vertical, 2)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
+  }
+}
+struct CreatorLink: View {
+  let person: Creator
+  var onSelect: (() -> Void)? = nil
+  var body: some View {
+    if let onSelect {
+      Button(action: onSelect) {
+        CreatorRowLabel(person: person)
+      }
+      .buttonStyle(.plain)
+    } else {
+      PlainRowLink {
+        CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
+      } label: {
+        CreatorRowLabel(person: person)
+      }
+    }
   }
 }
 private struct FollowGroupsView: View {
@@ -246,16 +276,7 @@ private struct ScopedFollowGroups: View {
     }
   }
   private func members(_ group: FollowGroup) -> some View {
-    PageList(empty: "分组中没有关注", autoMore: true) { cursor in
-      let n = Int(cursor ?? "1") ?? 1
-      let rows = try await BiliAPI.shared.read("/x/relation/tag",
-        ["mid": owner, "tagid": String(group.id), "pn": String(n), "ps": "20", "order_type": order == 1 ? "attention" : ""],
-        expectedAccount: owner, as: [Creator].self)
-      return Page(items: rows, next: !rows.isEmpty && (group.count.map { n * 20 < $0 } ?? (rows.count == 20)) ? String(n + 1) : nil)
-    } row: { person in HStack {
-      CreatorLink(person: person)
-      CreatorQuickRelation(mid: person.mid, knownFollowing: true)
-    } }.id(order).navigationTitle(group.name ?? "分组").toolbar { FollowSortMenu(order: $order) }
+    FollowGroupMembers(owner: owner, group: group, order: $order)
   }
   @MainActor private func perform(_ action: FollowGroupCommand.Edit) async {
     guard !busy else { return }
@@ -268,5 +289,30 @@ private struct ScopedFollowGroups: View {
       guard accounts.state.active == owner else { return }
       name = ""; revision += 1
     } catch { if accounts.state.active == owner { issue = error.localizedDescription } }
+  }
+}
+private struct FollowGroupMembers: View {
+  let owner: String, group: FollowGroup
+  @Binding var order: Int
+  @State private var selectedCreator: Creator?
+  var body: some View {
+    PageList(empty: "分组中没有关注", autoMore: true) { cursor in
+      let n = Int(cursor ?? "1") ?? 1
+      let rows = try await BiliAPI.shared.read("/x/relation/tag",
+        ["mid": owner, "tagid": String(group.id), "pn": String(n), "ps": "20", "order_type": order == 1 ? "attention" : ""],
+        expectedAccount: owner, as: [Creator].self)
+      return Page(items: rows, next: !rows.isEmpty && (group.count.map { n * 20 < $0 } ?? (rows.count == 20)) ? String(n + 1) : nil)
+    } row: { person in
+      HStack(spacing: 12) {
+        CreatorLink(person: person) { selectedCreator = person }
+        CreatorQuickRelation(mid: person.mid, knownFollowing: true).fixedSize()
+      }
+    }
+    .id(order)
+    .navigationTitle(group.name ?? "分组")
+    .toolbar { FollowSortMenu(order: $order) }
+    .navigationDestination(item: $selectedCreator) { person in
+      CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
+    }
   }
 }
