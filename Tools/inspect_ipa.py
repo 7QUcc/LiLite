@@ -126,6 +126,27 @@ def main():
             require(bool(expected) and len(found)==1 and z.read(found[0]).replace(b"\r\n",b"\n")==expected,"Missing or changed native shader resource: "+resource)
         binary = z.read(prefix + info["CFBundleExecutable"])
         device_executable(binary, info)
+        # Verify every @rpath/ dylib reference has @executable_path/Frameworks in LC_RPATH
+        # and is actually bundled inside Payload/<App>.app/Frameworks/.
+        ncmds = struct.unpack_from("<I", binary, 16)[0]
+        cmd_off = 32
+        rpaths, rpath_dylibs = [], []
+        for _ in range(ncmds):
+            cmd, cmd_size = struct.unpack_from("<II", binary, cmd_off)
+            if cmd in (0xC, 0x80000018, 0x8000001C):
+                str_off = struct.unpack_from("<I", binary, cmd_off + 8)[0]
+                value = binary[cmd_off + str_off:cmd_off + cmd_size].split(b"\x00", 1)[0].decode("utf-8", errors="ignore")
+                if cmd == 0x8000001C:
+                    rpaths.append(value)
+                elif value.startswith("@rpath/"):
+                    rpath_dylibs.append(value[len("@rpath/"):])
+            cmd_off += cmd_size
+        if rpath_dylibs:
+            require("@executable_path/Frameworks" in rpaths,
+                    f"Missing @executable_path/Frameworks in LC_RPATH (found {rpaths}) for {rpath_dylibs}")
+            for rel in rpath_dylibs:
+                require(prefix + "Frameworks/" + rel in names,
+                        f"Missing bundled @rpath dylib Frameworks/{rel} in IPA")
         if not args.signed:application_identity(info)
         use_multicast = args.discovery == "full"
         require(info.get("PiliMulticastDiscovery") is use_multicast, "Discovery mode in IPA differs from build configuration")
