@@ -1,22 +1,37 @@
-name: Build & Verify LiLite iOS IPA
+name: Build & Auto-Release LiLite iOS IPA
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      publish_release:
+        type: boolean
+        default: true
+      release_notes_extra:
+        type: string
+        default: ""
+      target_ref:
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       publish_release:
         description: "Publish an unsigned IPA GitHub Release after build succeeds"
         type: boolean
-        default: false
+        default: true
       release_tag:
-        description: "Release tag (e.g. v1.0.27-fork.1) when publish_release is enabled"
+        description: "Optional custom release tag (leave blank to auto-number v<ver>.<run>)"
         type: string
         default: ""
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   package-tests:
@@ -25,12 +40,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.sha }}
 
       - name: Select latest Xcode
         run: |
           BEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
-          echo "Available Xcodes:"
-          ls -d /Applications/Xcode*.app || true
           if [ -n "$BEST" ]; then
             sudo xcode-select -s "$BEST/Contents/Developer"
           fi
@@ -44,12 +59,15 @@ jobs:
         run: swift test --package-path ArchiveKit
 
   build-ios-ipa:
-    name: Build Unsigned iOS IPA
+    name: Build & Release Unsigned iOS IPA
     runs-on: macos-26
     needs: package-tests
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.sha }}
+          fetch-depth: 20
 
       - name: Select latest Xcode
         run: |
@@ -62,7 +80,6 @@ jobs:
       - name: Install MediaKit build dependencies
         run: |
           brew install meson ninja pkg-config
-          # Ensure jinja2 is available to whichever python3 meson invokes
           python3 -m pip install --user --break-system-packages jinja2 || true
           /usr/bin/python3 -m pip install --user jinja2 || true
 
@@ -77,8 +94,27 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-media-firebase-v1-
 
+      - name: Compute release version and stamp build Info.plist
+        id: version
+        run: |
+          BASE_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+          CUSTOM_TAG="${{ inputs.release_tag }}"
+          if [ -n "$CUSTOM_TAG" ]; then
+            TAG="$CUSTOM_TAG"
+            SHORT_VER="${CUSTOM_TAG#v}"
+          else
+            SHORT_VER="${BASE_VER}.${{ github.run_number }}"
+            TAG="v${SHORT_VER}"
+          fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT_VER" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Resources/Info.plist
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "short_ver=$SHORT_VER" >> "$GITHUB_OUTPUT"
+          echo "Stamped version: $SHORT_VER (tag: $TAG, build: ${{ github.run_number }})"
+
       - name: Build release unsigned IPA
         run: |
+          export PILI_SOURCE_REV=$(git rev-parse HEAD)
           chmod +x build.sh MediaKit/*.sh
           ./build.sh --release
 
@@ -91,26 +127,61 @@ jobs:
             ~/.cache/lilite-firebase
           key: ${{ runner.os }}-media-firebase-v1-${{ hashFiles('MediaKit/build-*', 'Tools/firebase_sdk.py') }}
 
+      - name: Prepare named IPA artifact
+        run: |
+          SHORT_VER="${{ steps.version.outputs.short_ver }}"
+          cp dist/PiliNative-release-unsigned.ipa "dist/LiLite-${SHORT_VER}-unsigned.ipa"
+
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LiLite-unsigned-ipa
+          name: LiLite-${{ steps.version.outputs.short_ver }}-unsigned-ipa
           path: |
-            dist/PiliNative-release-unsigned.ipa
+            dist/LiLite-${{ steps.version.outputs.short_ver }}-unsigned.ipa
             dist/PiliNative-release-unsigned.dSYM.zip
           if-no-files-found: error
 
-      - name: Publish GitHub Release (optional)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+      - name: Publish GitHub Release
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_call' && inputs.publish_release) ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish_release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ steps.version.outputs.tag }}
+          REL_VER: ${{ steps.version.outputs.short_ver }}
+          REL_EXTRA: ${{ inputs.release_notes_extra }}
         run: |
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then
-            VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
-            TAG="v${VER}-fork.${{ github.run_number }}"
+          IPA="dist/LiLite-${REL_VER}-unsigned.ipa"
+          RECENT=$(git log -n 5 --pretty=format:"- %s (%h)")
+          export RECENT
+          python3 - <<'PY'
+          import os
+          tag = os.environ["REL_TAG"]
+          extra = os.environ.get("REL_EXTRA", "").strip()
+          recent = os.environ.get("RECENT", "").strip()
+          parts = [
+              f"### 轻哩 LiLite 定制版 {tag}",
+              "",
+              "本版本由 GitHub Actions 自动编译并验证，可直接用于应用内 **「设置 → 版本与更新 / 签名证书与自签更新 → 一键获取最新版本并签名安装」**。",
+              "",
+              "#### 定制版常驻功能",
+              "- **应用内证书管理与一键自签更新**：支持上传 `.p12` + `.mobileprovision` 与密码，一键拉取最新版 IPA、本地签名并唤起系统安装（支持导出/分享已签名 IPA）。",
+              "- **直播间互动增强**：支持抢人气福袋与天选时刻、送礼物与免费背包礼物（含电池余额）、直播间预言（含预言历史）、粉丝团 1 电池入团/点亮与全部粉丝牌一键佩戴切换。",
+          ]
+          if extra:
+              parts += ["", extra]
+          if recent:
+              parts += ["", "#### 最近提交", recent]
+          with open("/tmp/release-notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(parts) + "\n")
+          PY
+
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" "$IPA" --clobber
+          else
+            gh release create "$REL_TAG" "$IPA" \
+              --title "LiLite ${REL_VER}" \
+              --notes-file /tmp/release-notes.md \
+              --latest
           fi
-          cp dist/PiliNative-release-unsigned.ipa "dist/LiLite-${TAG#v}-unsigned.ipa"
-          gh release create "$TAG" "dist/LiLite-${TAG#v}-unsigned.ipa" \
-            --title "LiLite $TAG" \
-            --notes "自动构建的未签名 IPA（包含设置内证书上传一键自签更新，以及直播间福袋/天选时刻、送礼物、预言、粉丝团功能）。"

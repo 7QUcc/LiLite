@@ -1,0 +1,89 @@
+name: Auto-Sync Upstream & Build Release
+
+on:
+  schedule:
+    # Check upstream liuliuya2333/LiLite every 6 hours automatically
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force build and publish a new release even if upstream has no new commits"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync-upstream:
+    name: Sync upstream liuliuya2333/LiLite
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.sync.outputs.should_build }}
+      summary: ${{ steps.sync.outputs.summary }}
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch and merge upstream/main
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/liuliuya2333/LiLite.git
+          git fetch upstream main
+
+          AHEAD=$(git rev-list --count HEAD..upstream/main)
+          echo "Upstream commits ahead of fork main: $AHEAD"
+
+          if [ "$AHEAD" -eq 0 ]; then
+            if [ "${{ inputs.force_build }}" = "true" ]; then
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              echo "summary=手动触发重新打包发布" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              echo "summary=上游暂无新提交" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          UPSTREAM_LOG=$(git log --pretty=format:"- %s (%h)" HEAD..upstream/main | head -n 20)
+
+          if git merge --no-edit upstream/main; then
+            git push origin main
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "summary<<EOF"
+              echo "#### 本次自动同步上游更新（共 ${AHEAD} 条提交）"
+              echo "${UPSTREAM_LOG}"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort || true
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "summary=merge conflict" >> "$GITHUB_OUTPUT"
+            EXISTING=$(gh issue list --state open --search "上游自动同步出现代码冲突 in:title" --json number --jq '.[0].number // empty')
+            if [ -z "$EXISTING" ]; then
+              gh issue create \
+                --title "上游自动同步出现代码冲突，需手动合并" \
+                --body "定时同步任务检测到上游 \`liuliuya2333/LiLite\` 有 ${AHEAD} 条新提交，但在自动合并时与当前定制代码发生冲突。已自动中止合并，\`main\` 分支保持原状不受影响。请手动拉取 \`upstream/main\` 解决冲突后推送，即可恢复自动打包发布。"
+            fi
+            exit 0
+          fi
+
+  build-and-release:
+    needs: sync-upstream
+    if: ${{ needs.sync-upstream.outputs.should_build == 'true' }}
+    uses: ./.github/workflows/ci-build.yml
+    with:
+      publish_release: true
+      release_notes_extra: ${{ needs.sync-upstream.outputs.summary }}
+      target_ref: main
+    secrets: inherit

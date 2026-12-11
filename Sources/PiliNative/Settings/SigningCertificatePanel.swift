@@ -210,8 +210,8 @@ struct SigningCertificatePanel: View {
   private var signingOptionsSection: some View {
     Section {
       Picker("更新源仓库", selection: repositoryPresetBinding) {
-        Text("官方发布（liuliuya2333/LiLite）").tag(SigningUpdateConfig.defaultRepository)
-        Text("当前 Fork（7QUcc/LiLite）").tag(SigningUpdateConfig.forkRepository)
+        Text("我的定制版（7QUcc/LiLite，推荐）").tag(SigningUpdateConfig.forkRepository)
+        Text("原作者官方（liuliuya2333/LiLite）").tag(SigningUpdateConfig.upstreamRepository)
         Text("自定义仓库").tag("__custom__")
       }
       .settingAnchor("SigningCertificatePanel/更新源仓库")
@@ -282,7 +282,7 @@ struct SigningCertificatePanel: View {
     } header: {
       Text("签名与更新设置")
     } footer: {
-      Text("注意：如果从官方仓库（liuliuya2333/LiLite）覆盖更新当前应用，官方包不包含本 Fork 新增的证书自签与直播互动功能；若要持续保留这些功能，建议将更新源切为当前 Fork 或使用独立 Bundle ID 并存安装。")
+      Text("默认使用「7QUcc/LiLite」定制版更新源：上游有新代码时云端会自动同步并重新打包发布，应用内一键更新可完整保留你的签名证书设置与直播间福袋、送礼物、预言、粉丝团等全部功能。")
     }
   }
 
@@ -290,8 +290,8 @@ struct SigningCertificatePanel: View {
     Binding(
       get: {
         let normalized = store.config.normalizedRepository ?? store.config.repository
-        if normalized == SigningUpdateConfig.defaultRepository
-          || normalized == SigningUpdateConfig.forkRepository
+        if normalized == SigningUpdateConfig.forkRepository
+          || normalized == SigningUpdateConfig.upstreamRepository
         {
           return normalized
         }
@@ -299,8 +299,8 @@ struct SigningCertificatePanel: View {
       },
       set: { value in
         if value == "__custom__" {
-          if store.config.repository == SigningUpdateConfig.defaultRepository
-            || store.config.repository == SigningUpdateConfig.forkRepository
+          if store.config.repository == SigningUpdateConfig.forkRepository
+            || store.config.repository == SigningUpdateConfig.upstreamRepository
           {
             store.config.repository = ""
           }

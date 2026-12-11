@@ -254,7 +254,10 @@ struct VersionPanel: View {
         .transition(.opacity)
       }
       Section {
-        Link("查看全部变更", destination: UpstreamRelease.project.appendingPathComponent("commits/main"))
+        let repo = certStore.config.normalizedRepository ?? SigningUpdateConfig.defaultRepository
+        if let commitsURL = URL(string: "https://github.com/\(repo)/commits/main") {
+          Link("查看全部变更", destination: commitsURL)
+        }
       }
     }
     .animation(.snappy(duration: 0.25), value: updates.checking)

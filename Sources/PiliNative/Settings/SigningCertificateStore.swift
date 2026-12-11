@@ -74,8 +74,9 @@ enum SigningInstallMode: String, CaseIterable, Codable, Sendable {
 }
 
 struct SigningUpdateConfig: Codable, Equatable, Sendable {
-  static let defaultRepository = "liuliuya2333/LiLite"
+  static let defaultRepository = "7QUcc/LiLite"
   static let forkRepository = "7QUcc/LiLite"
+  static let upstreamRepository = "liuliuya2333/LiLite"
 
   var repository: String = Self.defaultRepository
   var mirrorPrefix: String = ""
