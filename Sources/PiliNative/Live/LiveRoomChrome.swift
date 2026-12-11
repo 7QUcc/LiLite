@@ -276,12 +276,107 @@ struct LiveTag: View {
   }
 }
 
-/// The bottom bar: bullets on or off, "发个弹幕呗~" (opens the composer), like, emotes and 更多,
+struct LiveInteractiveBar: View {
+  let lotteryCount: Int
+  let predictionCount: Int
+  let roomMedal: LiveFansMedalInfo?
+  let onLottery: () -> Void
+  let onGifts: () -> Void
+  let onPrediction: () -> Void
+  let onFansClub: () -> Void
+
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        Button {
+          TouchFeedback.light()
+          onLottery()
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: lotteryCount > 0 ? "envelope.open.fill" : "gift.circle")
+              .font(.system(size: 12, weight: .semibold))
+            Text(lotteryCount > 0 ? "抢福袋 (\(lotteryCount))" : "福袋 / 天选")
+          }
+          .font(.system(size: 12, weight: lotteryCount > 0 ? .semibold : .medium))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 10).frame(height: 28)
+          .background(
+            lotteryCount > 0 ? Color.red.opacity(0.82) : Color.white.opacity(0.1),
+            in: Capsule()
+          )
+        }
+        .buttonStyle(.plain)
+
+        Button {
+          TouchFeedback.light()
+          onGifts()
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "gift.fill")
+              .font(.system(size: 12, weight: .semibold))
+              .foregroundStyle(.pink)
+            Text("送礼物")
+          }
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 10).frame(height: 28)
+          .background(Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+
+        Button {
+          TouchFeedback.light()
+          onPrediction()
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "sparkles")
+              .font(.system(size: 12, weight: .semibold))
+              .foregroundStyle(predictionCount > 0 ? .white : .cyan)
+            Text(predictionCount > 0 ? "预言 (\(predictionCount))" : "预言")
+          }
+          .font(.system(size: 12, weight: predictionCount > 0 ? .semibold : .medium))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 10).frame(height: 28)
+          .background(
+            predictionCount > 0 ? Color.cyan.opacity(0.75) : Color.white.opacity(0.1),
+            in: Capsule()
+          )
+        }
+        .buttonStyle(.plain)
+
+        Button {
+          TouchFeedback.light()
+          onFansClub()
+        } label: {
+          HStack(spacing: 5) {
+            if let roomMedal {
+              LiveMedal(text: roomMedal.badgeDisplay)
+            } else {
+              Image(systemName: "heart.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.orange)
+              Text("粉丝团")
+            }
+          }
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(.white)
+          .padding(.horizontal, roomMedal == nil ? 10 : 7).frame(height: 28)
+          .background(Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(.horizontal, 14).padding(.bottom, 8)
+    }
+  }
+}
+
+/// The bottom bar: bullets on or off, "发个弹幕呗~" (opens the composer), emotes, gift, like and 更多,
 /// on a translucent panel with a rounded top as in PiliPlus.
 struct LiveInputBar<Like: View, More: View>: View {
   @Binding var showBullets: Bool
   let compose: () -> Void
   let emotes: () -> Void
+  var gift: (() -> Void)? = nil
   @ViewBuilder let like: () -> Like
   @ViewBuilder let more: () -> More
   var body: some View {
@@ -307,6 +402,17 @@ struct LiveInputBar<Like: View, More: View>: View {
           .frame(width: 36, height: 36).contentShape(Rectangle())
       }
       .accessibilityLabel("表情")
+      if let gift {
+        Button {
+          TouchFeedback.light()
+          gift()
+        } label: {
+          Image(systemName: "gift.fill").font(.system(size: 19))
+            .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.6))
+            .frame(width: 36, height: 36).contentShape(Rectangle())
+        }
+        .accessibilityLabel("送礼物")
+      }
       like()
         .font(.system(size: 20))
         .frame(width: 36, height: 36).contentShape(Rectangle())

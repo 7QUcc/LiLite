@@ -1,7 +1,7 @@
 import Foundation
 
 enum LocalResetPolicy {
-  static let accountFolders = ["ReplyArchive", "PiliMomentDrafts", "PiliNotebook"]
+  static let accountFolders = ["ReplyArchive", "PiliMomentDrafts", "PiliNotebook", "SigningCert"]
   // Offline packages, the local key that opens them, granted folders and external user files are separate.
   static func removeManagedData(in root: URL, fileManager fm: FileManager = .default) throws -> URL?
   {

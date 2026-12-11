@@ -15,6 +15,8 @@ import PiliWire
   @Published private(set) var popularity: UInt32?
   @Published private(set) var paid = SuperChatLedger()
   @Published private(set) var paidIssue: String?
+  @Published private(set) var lotterySignalRevision = 0
+  @Published private(set) var predictionSignalRevision = 0
   private var paidSeed: Task<Void, Never>?, overlayExpiry: Task<Void, Never>?
   private var room: Int64?, reader: String?, inFullScreen = false
   private var display: SuperChatDisplay = .current
@@ -171,6 +173,11 @@ import PiliWire
             case .title(let value): if roomTitle != value { roomTitle = value }
             case .watched(let value): if watched != value { watched = value }
             case .online(let value): if online != value { online = value }
+            }
+          case .interactiveSignal(let signal):
+            switch signal {
+            case .lotteryChanged: lotterySignalRevision &+= 1
+            case .predictionChanged: predictionSignalRevision &+= 1
             }
           case .line, .paid, .ignored:
             if appendEvent(frame, to: &nextLines) { linesChanged = true }

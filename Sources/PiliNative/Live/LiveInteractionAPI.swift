@@ -120,4 +120,157 @@ extension BiliAPI {
         "type": adding ? "1" : "0",
       ], expectedAccount: owner, service: .live)
   }
+
+  /// Authenticated GET to `api.live.bilibili.com` returning the parsed `data` field of a JSON envelope.
+  func liveJSONGet(
+    _ path: String,
+    query: [String: String] = [:],
+    room: Int64 = 0,
+    expectedAccount: String? = nil,
+    requireLogin: Bool = false
+  ) async throws -> Any? {
+    let user = try await AccountJar.shared.current()
+    if requireLogin {
+      guard let user, user.csrf != nil else { throw ServiceError("请先登录哔哩哔哩账号") }
+      if let expectedAccount, !expectedAccount.isEmpty, user.id != expectedAccount {
+        throw ServiceError("账号已切换")
+      }
+    } else if let expectedAccount, !expectedAccount.isEmpty, (user?.id ?? "") != expectedAccount {
+      throw ServiceError("账号已切换")
+    }
+
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = Self.liveHost
+    components.path = path
+    if !query.isEmpty {
+      components.queryItems = query.sorted { $0.key < $1.key }.map(URLQueryItem.init)
+    }
+    guard let url = components.url else { throw URLError(.badURL) }
+
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+    req.setValue(
+      room > 0 ? "https://live.bilibili.com/\(room)" : "https://live.bilibili.com/",
+      forHTTPHeaderField: "Referer"
+    )
+    req.setValue("https://live.bilibili.com", forHTTPHeaderField: "Origin")
+    req.setValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+      forHTTPHeaderField: "User-Agent"
+    )
+    if let user {
+      req.setValue(user.header, forHTTPHeaderField: "Cookie")
+    }
+
+    let (bytes, response): (Data, URLResponse)
+    if let user {
+      (bytes, response) = try await webResponse(req, identity: user, use: .role(.main))
+    } else {
+      let session = URLSession(configuration: .ephemeral, delegate: CertificateSessionDelegate(), delegateQueue: nil)
+      defer { session.finishTasksAndInvalidate() }
+      (bytes, response) = try await session.data(for: req)
+    }
+
+    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+      throw ServiceError("直播服务响应异常")
+    }
+    guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+      let code = Self.liveInt(root["code"])
+    else {
+      throw ServiceError("无法解析直播接口返回的数据")
+    }
+    if code != 0 {
+      let msg = (root["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (root["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      if code == -101 || code == -111 {
+        throw ServiceError("登录已过期，请重新登录哔哩哔哩账号", code: code)
+      }
+      throw ServiceError(msg ?? "操作未成功（\(code)）", code: code)
+    }
+    return root["data"]
+  }
+
+  /// Authenticated form-urlencoded POST to `api.live.bilibili.com` with live Referer/Origin and CSRF tokens.
+  @discardableResult
+  func liveFormPost(
+    _ path: String,
+    room: Int64,
+    fields: [String: String],
+    expectedAccount: String
+  ) async throws -> Any? {
+    guard let user = try await AccountJar.shared.current(), let csrf = user.csrf else {
+      throw ServiceError("请先登录哔哩哔哩账号")
+    }
+    guard user.id == expectedAccount else { throw ServiceError("账号已切换") }
+    guard let url = URL(string: "https://\(Self.liveHost)\(path)") else {
+      throw URLError(.badURL)
+    }
+
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+    req.httpMethod = "POST"
+    req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+    req.setValue(
+      room > 0 ? "https://live.bilibili.com/\(room)" : "https://live.bilibili.com/",
+      forHTTPHeaderField: "Referer"
+    )
+    req.setValue("https://live.bilibili.com", forHTTPHeaderField: "Origin")
+    req.setValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+      forHTTPHeaderField: "User-Agent"
+    )
+    req.setValue(user.header, forHTTPHeaderField: "Cookie")
+
+    var payload = fields
+    payload["csrf"] = csrf
+    payload["csrf_token"] = csrf
+
+    let allowed = CharacterSet(
+      charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    let encoded = payload.keys.sorted().map { key in
+      let value = payload[key] ?? ""
+      return key + "=" + (value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+    }.joined(separator: "&")
+    req.httpBody = Data(encoded.utf8)
+
+    let (bytes, response) = try await webResponse(req, identity: user, use: .role(.main))
+    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+      throw ServiceError("服务器未接受请求")
+    }
+    guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+      let code = Self.liveInt(root["code"])
+    else {
+      throw ServiceError("无法解析服务器返回结果")
+    }
+    if code != 0 {
+      let msg = (root["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (root["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      if code == -101 || code == -111 {
+        throw ServiceError("登录已过期，请重新登录哔哩哔哩账号", code: code)
+      }
+      throw ServiceError(msg ?? "操作未成功（\(code)）", code: code)
+    }
+    return root["data"]
+  }
+
+  static func liveInt(_ value: Any?) -> Int? {
+    if let n = value as? Int { return n }
+    if let n = value as? Int64 { return Int(exactly: n) }
+    if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue }
+    if let s = value as? String { return Int(s) }
+    return nil
+  }
+
+  static func liveInt64(_ value: Any?) -> Int64? {
+    if let n = value as? Int64 { return n }
+    if let n = value as? Int { return Int64(n) }
+    if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.int64Value }
+    if let s = value as? String { return Int64(s) }
+    return nil
+  }
+
+  static func liveString(_ value: Any?) -> String {
+    if let s = value as? String { return s }
+    if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.stringValue }
+    return ""
+  }
 }

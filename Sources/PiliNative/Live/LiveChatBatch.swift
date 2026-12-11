@@ -1,6 +1,11 @@
 import Foundation
 import PiliWire
 
+enum LiveInteractiveSignal: Sendable {
+  case lotteryChanged
+  case predictionChanged
+}
+
 /// Only value types cross back to the UI; decompression and JSON parsing stay off its actor.
 enum LiveChatEvent: Sendable {
   case authenticated
@@ -8,6 +13,7 @@ enum LiveChatEvent: Sendable {
   case update(LiveRoomUpdate)
   case line(LiveLine)
   case paid(SuperChatEvent)
+  case interactiveSignal(LiveInteractiveSignal)
   case ignored
 }
 
@@ -35,6 +41,15 @@ enum LiveChatBatch {
           events.append(.line(line))
         } else if let command, let event = SuperChatEvent.parse(body, command: String(command)) {
           events.append(.paid(event))
+        } else if let command {
+          let cmd = String(command)
+          if cmd.hasPrefix("POPULARITY_RED_POCKET") || cmd.hasPrefix("ANCHOR_LOT_") {
+            events.append(.interactiveSignal(.lotteryChanged))
+          } else if cmd.contains("PROPHET") || cmd.contains("ELDEN") {
+            events.append(.interactiveSignal(.predictionChanged))
+          } else {
+            events.append(.ignored)
+          }
         } else {
           events.append(.ignored)
         }

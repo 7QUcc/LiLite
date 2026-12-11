@@ -24,7 +24,7 @@ let package = Package(
   name: "PiliNative",
   platforms: [.iOS("17.0")],
   products: [.library(name: "PiliNative", targets: ["PiliNative"])],
-  dependencies: [.package(path: "Wire"), .package(path: "ArchiveKit"), .package(path: "MediaKit"), .package(path: "ColorKit")],
+  dependencies: [.package(path: "Wire"), .package(path: "ArchiveKit"), .package(path: "MediaKit"), .package(path: "ColorKit"), .package(path: "SignKit")],
   targets: firebaseTargets + [
     .target(
       name: "CFirebaseTelemetry",
@@ -46,6 +46,7 @@ let package = Package(
         .product(name: "MaterialColorUtilities", package: "ColorKit"),
         .product(name: "CLiveRemux", package: "MediaKit"),
         .product(name: "CMPV", package: "MediaKit"),
+        .product(name: "SignKit", package: "SignKit"),
       ],
       resources: [.copy("Notices"), .copy("UpscaleAssets")],
       swiftSettings: developmentFlags)

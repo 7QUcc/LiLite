@@ -258,6 +258,7 @@ SettingsView/清空搜索记录
 SettingsView/滚动弹幕区域
 SettingsView/点按弹幕时悬停
 SettingsView/版本与更新
+SettingsView/签名证书与自签更新
 SettingsView/画面与音轨
 SettingsView/界面与手势
 SettingsView/番剧首页显示更新日历
@@ -274,6 +275,11 @@ SettingsView/详情与播放控制
 SettingsView/输入时显示搜索建议
 SettingsView/隐藏收到的赞
 SettingsView/默认倍速
+SigningCertificatePanel/一键获取最新版本并签名安装
+SigningCertificatePanel/上传签名证书
+SigningCertificatePanel/安装标识
+SigningCertificatePanel/更新源仓库
+SigningCertificatePanel/检查证书有效性
 SpeedSettings/可选倍速
 SpeedSettings/添加倍速
 SpeedSettings/长按时使用当前倍速的两倍
@@ -310,8 +316,10 @@ VODLineSettings/优先线路
 VODLineSettings/进入时测速
 VODLineSettings/选择最快
 VODLineSettings/音频单独选线
+VersionPanel/一键获取最新版本并签名安装
 VersionPanel/提醒新版本
 VersionPanel/检查更新
+VersionPanel/签名证书设置
 ViewportSettings/双指允许缩小画面
 ViewportSettings/底部进度条
 ViewportSettings/延长播放控件显示时间

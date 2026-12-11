@@ -189,6 +189,13 @@ struct LivePlayer: View {
   @State private var editShield = false
   @State private var paidSettings = false
   @State private var showPaid = false
+  @State private var showLottery = false
+  @State private var showGifts = false
+  @State private var showPrediction = false
+  @State private var showFansClub = false
+  @StateObject private var lotteryStore = LiveLotteryStore()
+  @StateObject private var predictionStore = LivePredictionStore()
+  @StateObject private var fansClubStore = LiveFansClubStore()
   @State private var selectedMessage: LiveActionSelection?
   @State private var replyTo: LiveReplyTarget?
   @State private var enlarged = false
@@ -288,6 +295,12 @@ struct LivePlayer: View {
     Menu {
       Section {
         Toggle("显示直播弹幕", isOn: preferences.binding(\.liveBullets))
+        if identity != nil {
+          Button("福袋与天选时刻", systemImage: "envelope.open") { showLottery = true }
+          Button("送礼物 / 背包", systemImage: "gift") { showGifts = true }
+          Button("直播间预言", systemImage: "sparkles") { showPrediction = true }
+          Button("粉丝团与勋章", systemImage: "heart.circle") { showFansClub = true }
+        }
         if paidMode != 2, identity != nil { Button("醒目留言", systemImage: "star.bubble") { showPaid = true } }
         Button("醒目留言设置", systemImage: "gearshape") { paidSettings = true }
         if identity != nil, accounts.state.active != nil {
@@ -384,10 +397,14 @@ struct LivePlayer: View {
             }
           }
   }
-  /// The room's input bar (LiveInputBar): bullets, compose, emotes, like and 更多.
+  /// The room's input bar (LiveInputBar): bullets, compose, emotes, gift, like and 更多.
   private var inputBar: some View {
-    LiveInputBar(showBullets: preferences.binding(\.liveBullets),
-      compose: { keyboardChat = true }, emotes: { keyboardChat = true }) {
+    LiveInputBar(
+      showBullets: preferences.binding(\.liveBullets),
+      compose: { keyboardChat = true },
+      emotes: { keyboardChat = true },
+      gift: identity == nil ? nil : { showGifts = true }
+    ) {
       if let identity {
         LiveLikeButton(room: identity, owner: accounts.state.owner(.role(.heartbeat)))
           .id("\(identity.room_id):\(accounts.state.owner(.role(.heartbeat)) ?? "")")
@@ -419,10 +436,16 @@ struct LivePlayer: View {
     .modifier(LiveChromeFade(chrome: chrome))
   }
   /// The room's secondary pages, each opened as a panel in the room (`LiveRoomPanelFrame`).
-  private enum RoomPanel: Equatable { case actions, ranks, paid, paidSettings, shield, facts, sleep, chat }
+  private enum RoomPanel: Equatable {
+    case actions, ranks, paid, paidSettings, shield, facts, sleep, chat, lottery, gifts, prediction, fansClub
+  }
   /// The panel on screen: a message's actions over whatever else is open, then the rest.
   private var roomPanel: RoomPanel? {
     if selectedMessage != nil { return .actions }
+    if showLottery { return .lottery }
+    if showGifts { return .gifts }
+    if showPrediction { return .prediction }
+    if showFansClub { return .fansClub }
     if ranks { return .ranks }
     if showPaid { return .paid }
     if paidSettings { return .paidSettings }
@@ -435,6 +458,10 @@ struct LivePlayer: View {
   private func closePanel(_ panel: RoomPanel) {
     switch panel {
     case .actions: selectedMessage = nil
+    case .lottery: showLottery = false
+    case .gifts: showGifts = false
+    case .prediction: showPrediction = false
+    case .fansClub: showFansClub = false
     case .ranks: ranks = false
     case .paid: showPaid = false
     case .paidSettings: paidSettings = false
@@ -447,6 +474,17 @@ struct LivePlayer: View {
   @ViewBuilder private func panelContent(_ panel: RoomPanel) -> some View {
     switch panel {
     case .actions: if let selectedMessage { actions(selectedMessage) }
+    case .lottery: if let identity { LiveLotteryPanel(room: identity, store: lotteryStore) }
+    case .gifts: if let identity { LiveGiftPanel(room: identity) }
+    case .prediction: if let identity { LivePredictionPanel(room: identity, store: predictionStore) }
+    case .fansClub:
+      if let identity {
+        LiveFansClubPanel(
+          room: identity,
+          anchorName: header?.anchor_info?.base_info?.uname ?? "主播",
+          store: fansClubStore
+        )
+      }
     case .ranks: if let identity { LiveContributionRank(room: identity) }
     case .paid: if let identity { SuperChatFeed(chat: chat, room: identity.room_id, shield: $shield) }
     case .paidSettings: SuperChatSettings()
@@ -462,6 +500,10 @@ struct LivePlayer: View {
   private func panelTitle(_ panel: RoomPanel) -> String {
     switch panel {
     case .actions: "留言操作"
+    case .lottery: "福袋与天选时刻"
+    case .gifts: "送礼物"
+    case .prediction: "直播间预言"
+    case .fansClub: "粉丝团与勋章"
     case .ranks: "高能用户"
     case .paid: "醒目留言"
     case .paidSettings: "醒目留言设置"
@@ -588,8 +630,19 @@ struct LivePlayer: View {
   }
   @ViewBuilder private var anchorBar: some View {
     if let identity {
-      LiveAnchorBar(room: identity, info: header, watched: chat.watched, online: chat.online,
-        started: liveStarted) { ranks = true }
+      VStack(spacing: 0) {
+        LiveAnchorBar(room: identity, info: header, watched: chat.watched, online: chat.online,
+          started: liveStarted) { ranks = true }
+        LiveInteractiveBar(
+          lotteryCount: lotteryStore.snapshot.activeCount,
+          predictionCount: predictionStore.openCount,
+          roomMedal: fansClubStore.snapshot.currentRoomMedal,
+          onLottery: { showLottery = true },
+          onGifts: { showGifts = true },
+          onPrediction: { showPrediction = true },
+          onFansClub: { showFansClub = true }
+        )
+      }
     } else if let resolvingError {
       Button("重新读取房间") { resolveAttempt += 1 }.accessibilityHint(resolvingError)
         .foregroundStyle(.white).padding(12)
@@ -803,6 +856,10 @@ struct LivePlayer: View {
       replyTo = nil
       editShield = false
       showPaid = false
+      showLottery = false
+      showGifts = false
+      showPrediction = false
+      showFansClub = false
       readingOlder = false
       liveTrack.clear()
       liveInspector.locate = nil
@@ -905,9 +962,22 @@ struct LivePlayer: View {
         chat.close()
       }
     }
+    .task(id: "\(identity?.room_id ?? 0):\(accounts.state.active ?? ""):\(chat.lotterySignalRevision)") {
+      guard let identity else { return }
+      await lotteryStore.load(room: identity.room_id, owner: accounts.state.active)
+    }
+    .task(id: "\(identity?.room_id ?? 0):\(accounts.state.active ?? ""):\(chat.predictionSignalRevision)") {
+      guard let identity else { return }
+      await predictionStore.load(room: identity, owner: accounts.state.active)
+    }
+    .task(id: "\(identity?.room_id ?? 0):\(accounts.state.active ?? "")") {
+      guard let identity else { return }
+      await fansClubStore.load(room: identity, owner: accounts.state.active)
+    }
     .onDisappear {
       if !expandedChat && !keyboardChat && !showFacts && !editShield && !paidSettings
-        && !showPaid && !ranks && selectedMessage == nil {
+        && !showPaid && !ranks && !showLottery && !showGifts && !showPrediction && !showFansClub
+        && selectedMessage == nil {
         chat.close()
         transport.stop()
       }

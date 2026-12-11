@@ -25,6 +25,12 @@ struct OpenSourceNotices: View {
     Entry(
       id: "ZIPFoundation-LICENSE", component: "ZIP Foundation",
       source: "https://github.com/weichsel/ZIPFoundation/tree/0.9.20"),
+    Entry(
+      id: "Zsign-MIT", component: "Zsign (claration/zsign)",
+      source: "https://github.com/claration/zsign"),
+    Entry(
+      id: "OpenSSL-Apache2", component: "OpenSSL 3.3",
+      source: "https://github.com/krzyzanowskim/OpenSSL"),
   ]
   var body: some View {
     List {

@@ -76,6 +76,7 @@ struct NativeSettingsResults: View {
     case "CaptionStylePanel": return AnyView(CaptionStylePanel())
     case "RecommendationSettings": return AnyView(RecommendationSettings())
     case "VersionPanel": return AnyView(VersionPanel())
+    case "SigningCertificatePanel": return AnyView(SigningCertificatePanel())
     case "ReplyFilterPanel": return AnyView(ReplyFilterPanel())
     case "SpeedSettings": return AnyView(SpeedSettings())
     case "ThemePicker": return AnyView(ThemePicker())

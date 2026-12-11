@@ -91,6 +91,7 @@ struct SettingsWidePane<General: View>: View {
         NavigationLink("图片缓存") { DeferredPage { ArtworkCacheSettings() } }
         NavigationLink("诊断日志") { DeferredPage { DiagnosticView() } }
         NavigationLink("版本与更新") { DeferredPage { VersionPanel() } }
+        NavigationLink("签名证书与自签更新") { DeferredPage { SigningCertificatePanel() } }
       }.navigationTitle(choice.rawValue)
     case .webdav: WebBackup()
     case .about: AboutPanel()

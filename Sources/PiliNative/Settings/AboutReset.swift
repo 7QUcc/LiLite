@@ -31,6 +31,7 @@ import Security
       }
       for service in [
         "PiliNative.WebDAV", "PiliNative.PendingDAV", "PiliNative.Sponsor", "PiliNative.PrivateTLS",
+        "PiliNative.SigningCert",
       ] {
         let code = SecItemDelete(
           [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
