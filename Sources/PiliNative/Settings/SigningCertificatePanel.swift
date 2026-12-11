@@ -324,7 +324,7 @@ struct SigningCertificatePanel: View {
       text = "剩余 \(cert.daysRemaining) 天"
       color = .green
     }
-    Text(text)
+    return Text(text)
       .font(.caption.weight(.semibold))
       .foregroundStyle(.white)
       .padding(.horizontal, 8)
