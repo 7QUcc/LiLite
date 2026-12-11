@@ -11,6 +11,7 @@ struct UpstreamRelease: Codable, Identifiable {
   }
 
   let tag_name: String, created_at: Date, body: String?, draft: Bool?, prerelease: Bool?
+  var published_at: Date? = nil
   var assets: [Asset]? = nil
   var repository: String? = nil
 
@@ -39,22 +40,40 @@ struct UpstreamRelease: Codable, Identifiable {
     return ipas.first { $0.name.lowercased().contains("unsigned") } ?? ipas.first
   }
 
+  static func versionParts(_ s: String) -> [Int]? {
+    let number = s.hasPrefix("v") || s.hasPrefix("V") ? String(s.dropFirst()) : s
+    let fields = number.components(separatedBy: ".")
+    guard !fields.isEmpty, fields.count <= 6,
+      fields.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } && Int($0) != nil })
+    else { return nil }
+    return fields.compactMap(Int.init)
+  }
+
+  static func compareVersions(_ lhs: [Int], _ rhs: [Int]) -> ComparisonResult {
+    for index in 0..<max(lhs.count, rhs.count) {
+      let a = lhs.indices.contains(index) ? lhs[index] : 0
+      let b = rhs.indices.contains(index) ? rhs[index] : 0
+      if a != b { return a > b ? .orderedDescending : .orderedAscending }
+    }
+    return .orderedSame
+  }
+
+  var effectiveDate: Date { published_at ?? created_at }
+
+  static func isNewer(_ lhs: UpstreamRelease, than rhs: UpstreamRelease) -> Bool {
+    if let l = versionParts(lhs.tag_name), let r = versionParts(rhs.tag_name) {
+      let cmp = compareVersions(l, r)
+      if cmp != .orderedSame { return cmp == .orderedDescending }
+    }
+    return lhs.effectiveDate > rhs.effectiveDate
+  }
+
   var newer: Bool {
     guard tag_name != Self.pinned else { return false }
-    func parts(_ s: String) -> [Int]? {
-      let number = s.hasPrefix("v") ? String(s.dropFirst()) : s
-      let fields = number.components(separatedBy: ".")
-      guard fields.count <= 6, fields.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } && Int($0) != nil }) else { return nil }
-      return fields.compactMap(Int.init)
+    if let l = Self.versionParts(tag_name), let r = Self.versionParts(Self.pinned) {
+      return Self.compareVersions(l, r) == .orderedDescending
     }
-    if let l = parts(tag_name), let r = parts(Self.pinned) {
-      for index in 0..<max(l.count, r.count) {
-        let a = l.indices.contains(index) ? l[index] : 0, b = r.indices.contains(index) ? r[index] : 0
-        if a != b { return a > b }
-      }
-      return false
-    }
-    return created_at > Self.pinnedDate
+    return effectiveDate > Self.pinnedDate
   }
 }
 
@@ -97,7 +116,7 @@ struct UpstreamRelease: Codable, Identifiable {
   }
 
   nonisolated static func fetchLatestInstallableRelease(config: SigningUpdateConfig) async throws -> UpstreamRelease {
-    let releases = try await fetchReleaseList(config: config, perPage: 10)
+    let releases = try await fetchSortedReleases(config: config, perPage: 20)
     if let withIPA = releases.first(where: { $0.draft != true && $0.preferredIPAAsset != nil }) {
       return withIPA
     }
@@ -109,7 +128,7 @@ struct UpstreamRelease: Codable, Identifiable {
 
   // AsyncBytes iteration can resume thousands of times; none of it belongs on MainActor.
   nonisolated private static func fetchRelease(cache: String, config: SigningUpdateConfig) async throws -> UpstreamRelease {
-    let releases = try await fetchReleaseList(config: config, perPage: 5)
+    let releases = try await fetchSortedReleases(config: config, perPage: 20)
     guard let found = releases.first(where: { $0.draft != true && $0.preferredIPAAsset != nil })
       ?? releases.first(where: { $0.draft != true })
     else { throw ServiceError("暂时还没有发布版本") }
@@ -118,11 +137,57 @@ struct UpstreamRelease: Codable, Identifiable {
     return found
   }
 
-  nonisolated private static func fetchReleaseList(config: SigningUpdateConfig, perPage: Int) async throws -> [UpstreamRelease] {
+  nonisolated private static func fetchSortedReleases(config: SigningUpdateConfig, perPage: Int) async throws -> [UpstreamRelease] {
     let repo = config.normalizedRepository ?? SigningUpdateConfig.defaultRepository
+    var combined: [UpstreamRelease] = []
+    if let latest = try? await fetchSingleLatestRelease(repo: repo) {
+      combined.append(latest)
+    }
+    if let list = try? await fetchReleaseList(repo: repo, perPage: perPage) {
+      for item in list where !combined.contains(where: { $0.tag_name == item.tag_name }) {
+        combined.append(item)
+      }
+    }
+    if combined.isEmpty {
+      // Re-run list fetch to surface the real network/format error.
+      combined = try await fetchReleaseList(repo: repo, perPage: perPage)
+    }
+    return combined.sorted { UpstreamRelease.isNewer($0, than: $1) }
+  }
+
+  nonisolated private static func fetchSingleLatestRelease(repo: String) async throws -> UpstreamRelease {
+    guard let endpoint = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else {
+      throw ServiceError("更新源仓库格式无效，应为 owner/repo")
+    }
+    let bytes = try await fetchGitHubAPIBytes(endpoint: endpoint, repo: repo)
+    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+    var item = try decoder.decode(UpstreamRelease.self, from: bytes)
+    guard item.draft != true, !item.tag_name.isEmpty, item.tag_name.utf8.count <= 100,
+      !item.tag_name.contains("/"), !item.tag_name.contains("..")
+    else {
+      throw ServiceError("暂时还没有发布版本")
+    }
+    item.repository = repo
+    return item
+  }
+
+  nonisolated private static func fetchReleaseList(repo: String, perPage: Int) async throws -> [UpstreamRelease] {
     guard let endpoint = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=\(perPage)") else {
       throw ServiceError("更新源仓库格式无效，应为 owner/repo")
     }
+    let bytes = try await fetchGitHubAPIBytes(endpoint: endpoint, repo: repo)
+    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+    let decoded = try decoder.decode([UpstreamRelease].self, from: bytes)
+    return decoded.compactMap { item -> UpstreamRelease? in
+      guard item.draft != true, !item.tag_name.isEmpty, item.tag_name.utf8.count <= 100,
+        !item.tag_name.contains("/"), !item.tag_name.contains("..") else { return nil }
+      var copy = item
+      copy.repository = repo
+      return copy
+    }
+  }
+
+  nonisolated private static func fetchGitHubAPIBytes(endpoint: URL, repo: String) async throws -> Data {
     var req = URLRequest(url: endpoint, timeoutInterval: 15)
     req.setValue("LiLite", forHTTPHeaderField: "User-Agent")
     req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -141,15 +206,7 @@ struct UpstreamRelease: Codable, Identifiable {
       guard bytes.count < 2_000_000 else { throw ServiceError("更新信息过长") }
       bytes.append(byte)
     }
-    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-    let decoded = try decoder.decode([UpstreamRelease].self, from: bytes)
-    return decoded.compactMap { item -> UpstreamRelease? in
-      guard item.draft != true, !item.tag_name.isEmpty, item.tag_name.utf8.count <= 100,
-        !item.tag_name.contains("/"), !item.tag_name.contains("..") else { return nil }
-      var copy = item
-      copy.repository = repo
-      return copy
-    }
+    return bytes
   }
 }
 

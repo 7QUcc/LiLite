@@ -241,6 +241,13 @@ struct SigningCertificatePanel: View {
           Text("当前描述文件（\(cert.bundleIdentifierPattern)）不覆盖该 Bundle ID，请改为自定义或更换通配符描述文件。")
             .font(.footnote)
             .foregroundStyle(.red)
+          if !cert.isWildcard, !cert.bundleIdentifierPattern.isEmpty {
+            Button("一键改用描述文件标识（\(cert.bundleIdentifierPattern)）") {
+              store.config.bundleIDMode = .custom
+              store.config.customBundleID = cert.bundleIdentifierPattern
+            }
+            .font(.footnote.weight(.medium))
+          }
         }
       }
 

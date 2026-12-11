@@ -176,6 +176,9 @@ struct SigningUpdateConfig: Codable, Equatable, Sendable {
   private static let keyAccount = "aes-key"
   private static let passwordAccount = "p12-password"
   private static let metadataAccount = "metadata"
+  private static let p12BlobAccount = "cert-p12-enc"
+  private static let provisionBlobAccount = "profile-mobileprovision-enc"
+  private static let maxKeychainBlobBytes = 512 * 1024
   private static let maxP12Bytes = 4 * 1024 * 1024
   private static let maxProvisionBytes = 4 * 1024 * 1024
 
@@ -320,6 +323,16 @@ struct SigningUpdateConfig: Codable, Equatable, Sendable {
     )
     try saveKeychainItem(account: keyAccount, data: keyBytes)
     try saveKeychainItem(account: passwordAccount, data: Data(password.utf8))
+    if sealedP12.count <= maxKeychainBlobBytes {
+      try? saveKeychainItem(account: p12BlobAccount, data: sealedP12)
+    } else {
+      deleteKeychainItem(account: p12BlobAccount)
+    }
+    if sealedProv.count <= maxKeychainBlobBytes {
+      try? saveKeychainItem(account: provisionBlobAccount, data: sealedProv)
+    } else {
+      deleteKeychainItem(account: provisionBlobAccount)
+    }
     try saveKeychainItem(account: metadataAccount, data: metaBytes)
 
     return metadata
@@ -375,8 +388,39 @@ struct SigningUpdateConfig: Codable, Equatable, Sendable {
       throw ServiceError("尚未上传签名证书，请先在设置中导入 .p12 和描述文件")
     }
     let folder = try storageDirectory()
-    let encP12 = try Data(contentsOf: folder.appendingPathComponent("cert.p12.enc"))
-    let encProv = try Data(contentsOf: folder.appendingPathComponent("profile.mobileprovision.enc"))
+    let p12URL = folder.appendingPathComponent("cert.p12.enc")
+    let provURL = folder.appendingPathComponent("profile.mobileprovision.enc")
+
+    let encP12: Data
+    if let fromKeychain = readKeychainItem(account: p12BlobAccount), !fromKeychain.isEmpty {
+      encP12 = fromKeychain
+      if !FileManager.default.fileExists(atPath: p12URL.path) {
+        try? fromKeychain.write(to: p12URL, options: [.atomic, .completeFileProtection])
+      }
+    } else if let fromDisk = try? Data(contentsOf: p12URL), !fromDisk.isEmpty {
+      encP12 = fromDisk
+      if fromDisk.count <= maxKeychainBlobBytes {
+        try? saveKeychainItem(account: p12BlobAccount, data: fromDisk)
+      }
+    } else {
+      throw ServiceError("签名证书文件缺失（可能是重装应用后本地沙盒被清空），请先在「签名证书设置」中重新导入 .p12 与描述文件")
+    }
+
+    let encProv: Data
+    if let fromKeychain = readKeychainItem(account: provisionBlobAccount), !fromKeychain.isEmpty {
+      encProv = fromKeychain
+      if !FileManager.default.fileExists(atPath: provURL.path) {
+        try? fromKeychain.write(to: provURL, options: [.atomic, .completeFileProtection])
+      }
+    } else if let fromDisk = try? Data(contentsOf: provURL), !fromDisk.isEmpty {
+      encProv = fromDisk
+      if fromDisk.count <= maxKeychainBlobBytes {
+        try? saveKeychainItem(account: provisionBlobAccount, data: fromDisk)
+      }
+    } else {
+      throw ServiceError("描述文件缺失（可能是重装应用后本地沙盒被清空），请先在「签名证书设置」中重新导入 .p12 与描述文件")
+    }
+
     let key = SymmetricKey(data: keyData)
     let p12Data = try AES.GCM.open(try AES.GCM.SealedBox(combined: encP12), using: key)
     let provData = try AES.GCM.open(try AES.GCM.SealedBox(combined: encProv), using: key)
@@ -384,8 +428,25 @@ struct SigningUpdateConfig: Codable, Equatable, Sendable {
     return (p12Data, provData, password)
   }
 
+  nonisolated private static func hasStoredMaterial() -> Bool {
+    guard readKeychainItem(account: keyAccount) != nil,
+      readKeychainItem(account: passwordAccount) != nil
+    else { return false }
+    let fm = FileManager.default
+    let folder = try? storageDirectory()
+    let hasP12 =
+      (readKeychainItem(account: p12BlobAccount)?.isEmpty == false)
+      || (folder.map { fm.fileExists(atPath: $0.appendingPathComponent("cert.p12.enc").path) } ?? false)
+    let hasProv =
+      (readKeychainItem(account: provisionBlobAccount)?.isEmpty == false)
+      || (folder.map { fm.fileExists(atPath: $0.appendingPathComponent("profile.mobileprovision.enc").path) } ?? false)
+    return hasP12 && hasProv
+  }
+
   nonisolated private static func readMetadata() -> StoredSigningCertificate? {
-    guard let data = readKeychainItem(account: metadataAccount) else { return nil }
+    guard hasStoredMaterial(),
+      let data = readKeychainItem(account: metadataAccount)
+    else { return nil }
     return try? JSONDecoder().decode(StoredSigningCertificate.self, from: data)
   }
 
@@ -434,6 +495,15 @@ struct SigningUpdateConfig: Codable, Equatable, Sendable {
     guard status == errSecSuccess else {
       throw ServiceError("无法将签名证书保存到系统钥匙串")
     }
+  }
+
+  nonisolated private static func deleteKeychainItem(account: String) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: account,
+    ]
+    SecItemDelete(query as CFDictionary)
   }
 
   nonisolated private static func readKeychainItem(account: String) -> Data? {
