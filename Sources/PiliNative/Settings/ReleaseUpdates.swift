@@ -262,9 +262,6 @@ struct VersionPanel: View {
     }
     .animation(.snappy(duration: 0.25), value: updates.checking)
     .navigationTitle("版本与更新")
-    .piliSheet(isPresented: $updater.showProgressSheet) {
-      AppSelfUpdateProgressSheet()
-    }
   }
 }
 

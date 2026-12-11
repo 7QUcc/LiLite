@@ -13,25 +13,11 @@ struct SigningCertificatePanel: View {
   @State private var provisionName: String?
   @State private var password = ""
 
-  @State private var pickingP12 = false
-  @State private var pickingProvision = false
+  @State private var activePicker: CertPickerKind?
   @State private var importing = false
   @State private var confirmDelete = false
   @State private var showAdvanced = false
   @State private var message: String?
-
-  private static var p12ContentTypes: [UTType] {
-    var list: [UTType] = [.pkcs12, .data]
-    if let p12 = UTType(filenameExtension: "p12") { list.insert(p12, at: 0) }
-    if let pfx = UTType(filenameExtension: "pfx") { list.append(pfx) }
-    return list
-  }
-
-  private static var provisionContentTypes: [UTType] {
-    var list: [UTType] = [.data, .item]
-    if let mp = UTType(filenameExtension: "mobileprovision") { list.insert(mp, at: 0) }
-    return list
-  }
 
   private var currentBundleID: String {
     Bundle.main.bundleIdentifier ?? "com.liuliuya.PiliNative"
@@ -69,18 +55,18 @@ struct SigningCertificatePanel: View {
       }
     }
     .navigationTitle("签名证书与自签更新")
-    .fileImporter(isPresented: $pickingP12, allowedContentTypes: Self.p12ContentTypes) { result in
-      loadPickedFile(result, maxBytes: 4 * 1024 * 1024) { data, name in
-        p12Data = data
-        p12Name = name
-      }
-    }
-    .fileImporter(isPresented: $pickingProvision, allowedContentTypes: Self.provisionContentTypes) {
-      result in
-      loadPickedFile(result, maxBytes: 4 * 1024 * 1024) { data, name in
-        provisionData = data
-        provisionName = name
-      }
+    .sheet(item: $activePicker) { kind in
+      SigningDocumentPicker(
+        allowsMultiple: kind == .both,
+        onPick: { urls in
+          activePicker = nil
+          handlePickedURLs(urls, expected: kind)
+        },
+        onCancel: {
+          activePicker = nil
+        }
+      )
+      .ignoresSafeArea()
     }
     .confirmationDialog("删除已保存的签名证书？", isPresented: $confirmDelete) {
       Button("删除证书", role: .destructive) {
@@ -98,9 +84,6 @@ struct SigningCertificatePanel: View {
       Button("好") {}
     } message: {
       Text(message ?? "")
-    }
-    .piliSheet(isPresented: $updater.showProgressSheet) {
-      AppSelfUpdateProgressSheet()
     }
   }
 
@@ -155,13 +138,13 @@ struct SigningCertificatePanel: View {
   private var uploadSection: some View {
     Section {
       Button {
-        pickingP12 = true
+        activePicker = .p12
       } label: {
         HStack {
           Label("选择证书文件 (.p12)", systemImage: "key.fill")
             .labelStyle(SettingsIconLabelStyle(color: .orange))
           Spacer()
-          Text(p12Name ?? "未选择")
+          Text(p12Name ?? "点击选择")
             .foregroundStyle(p12Name == nil ? .secondary : .primary)
             .lineLimit(1)
         }
@@ -169,16 +152,23 @@ struct SigningCertificatePanel: View {
       .settingAnchor("SigningCertificatePanel/上传签名证书")
 
       Button {
-        pickingProvision = true
+        activePicker = .provision
       } label: {
         HStack {
           Label("选择描述文件 (.mobileprovision)", systemImage: "doc.badge.gearshape.fill")
             .labelStyle(SettingsIconLabelStyle(color: .blue))
           Spacer()
-          Text(provisionName ?? "未选择")
+          Text(provisionName ?? "点击选择")
             .foregroundStyle(provisionName == nil ? .secondary : .primary)
             .lineLimit(1)
         }
+      }
+
+      Button {
+        activePicker = .both
+      } label: {
+        Label("一次同时选择两个文件", systemImage: "folder.badge.plus")
+          .labelStyle(SettingsIconLabelStyle(color: .teal))
       }
 
       SecureField("证书密码（无密码可留空）", text: $password)
@@ -356,25 +346,60 @@ struct SigningCertificatePanel: View {
     }
   }
 
-  private func loadPickedFile(
-    _ result: Result<URL, Error>,
-    maxBytes: Int,
-    assign: @escaping @MainActor (Data, String) -> Void
-  ) {
+  private func handlePickedURLs(_ urls: [URL], expected: CertPickerKind) {
+    guard !urls.isEmpty else { return }
     Task {
       do {
-        let url = try result.get()
-        let (data, name) = try await Task.detached(priority: .userInitiated) {
-          let granted = url.startAccessingSecurityScopedResource()
-          defer { if granted { url.stopAccessingSecurityScopedResource() } }
-          let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-          guard size > 0 && size <= maxBytes else {
-            throw ServiceError("文件为空或超过 4 MB 限制")
+        let loaded: [(Data, String)] = try await Task.detached(priority: .userInitiated) {
+          var items: [(Data, String)] = []
+          for url in urls.prefix(4) {
+            let granted = url.startAccessingSecurityScopedResource()
+            defer { if granted { url.stopAccessingSecurityScopedResource() } }
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size > 0 && size <= 4 * 1024 * 1024 else {
+              throw ServiceError("文件「\(url.lastPathComponent)」为空或超过 4 MB 限制")
+            }
+            let bytes = try Data(contentsOf: url)
+            items.append((bytes, url.lastPathComponent))
           }
-          let bytes = try Data(contentsOf: url)
-          return (bytes, url.lastPathComponent)
+          return items
         }.value
-        assign(data, name)
+
+        for (data, name) in loaded {
+          let ext = (name as NSString).pathExtension.lowercased()
+          let looksLikeProvision =
+            ext == "mobileprovision"
+            || (data.range(of: Data("<?xml".utf8)) != nil
+              && data.range(of: Data("</plist>".utf8)) != nil)
+          let looksLikeP12 = (ext == "p12" || ext == "pfx")
+
+          switch expected {
+          case .p12:
+            if looksLikeProvision && !looksLikeP12 {
+              provisionData = data
+              provisionName = name
+            } else {
+              p12Data = data
+              p12Name = name
+            }
+          case .provision:
+            if looksLikeP12 && !looksLikeProvision {
+              p12Data = data
+              p12Name = name
+            } else {
+              provisionData = data
+              provisionName = name
+            }
+          case .both:
+            if looksLikeProvision {
+              provisionData = data
+              provisionName = name
+            } else {
+              p12Data = data
+              p12Name = name
+            }
+          }
+        }
       } catch {
         message = error.localizedDescription
       }
@@ -574,6 +599,48 @@ struct AppSelfUpdateProgressSheet: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
+    }
+  }
+}
+
+private enum CertPickerKind: String, Identifiable {
+  case p12
+  case provision
+  case both
+  var id: String { rawValue }
+}
+
+private struct SigningDocumentPicker: UIViewControllerRepresentable {
+  let allowsMultiple: Bool
+  let onPick: ([URL]) -> Void
+  let onCancel: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
+
+  func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+    picker.allowsMultipleSelection = allowsMultiple
+    picker.shouldShowFileExtensions = true
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
+
+  final class Coordinator: NSObject, UIDocumentPickerDelegate {
+    let onPick: ([URL]) -> Void
+    let onCancel: () -> Void
+    init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
+      self.onPick = onPick
+      self.onCancel = onCancel
+    }
+    func documentPicker(
+      _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+    ) {
+      onPick(urls)
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+      onCancel()
     }
   }
 }

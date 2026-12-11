@@ -115,6 +115,7 @@ jobs:
       - name: Build release unsigned IPA
         run: |
           export PILI_SOURCE_REV=$(git rev-parse HEAD)
+          export PILI_FAST_BUILD=1
           chmod +x build.sh MediaKit/*.sh
           ./build.sh --release
 
