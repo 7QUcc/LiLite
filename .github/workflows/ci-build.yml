@@ -69,12 +69,6 @@ jobs:
       - name: Test ArchiveKit (PortableArchive + IPAArchive)
         run: swift test --package-path ArchiveKit
 
-      - name: Install MediaKit build dependencies
-        run: |
-          brew install meson ninja pkg-config
-          python3 -m pip install --user --break-system-packages jinja2 || true
-          /usr/bin/python3 -m pip install --user jinja2 || true
-
       - name: Restore MediaKit & Firebase cache
         id: media-cache
         uses: actions/cache/restore@v4
@@ -85,6 +79,18 @@ jobs:
           key: ${{ runner.os }}-media-firebase-v1-${{ hashFiles('MediaKit/build-*', 'Tools/firebase_sdk.py') }}
           restore-keys: |
             ${{ runner.os }}-media-firebase-v1-
+
+      - name: Install MediaKit build dependencies (only on cache miss)
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          python3 -m pip install --user --break-system-packages meson ninja jinja2 || true
+          /usr/bin/python3 -m pip install --user jinja2 || true
+          if ! command -v pkg-config >/dev/null 2>&1 && ! command -v pkgconf >/dev/null 2>&1; then
+            brew install pkg-config
+          fi
 
       - name: Compute release version and stamp build Info.plist
         id: version
@@ -111,7 +117,7 @@ jobs:
           ./build.sh --release
 
       - name: Save MediaKit & Firebase cache
-        if: always() && steps.media-cache.outputs.cache-hit != 'true'
+        if: success() && steps.media-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
