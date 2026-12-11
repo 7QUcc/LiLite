@@ -434,7 +434,7 @@ struct LiveLotteryPanel: View {
           Spacer()
           Text(pocket.isEnded || left == 0 ? "已开奖" : formatCountdown(left))
             .font(.caption.monospacedDigit().weight(.semibold))
-            .foregroundStyle(left > 0 && !pocket.isEnded ? .red : .secondary)
+            .foregroundStyle(left > 0 && !pocket.isEnded ? Color.red : Color.secondary)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(.white.opacity(0.08), in: Capsule())
         }
@@ -535,7 +535,7 @@ struct LiveLotteryPanel: View {
           Spacer()
           Text(!item.isActive || left == 0 ? "已结束" : formatCountdown(left))
             .font(.caption.monospacedDigit().weight(.semibold))
-            .foregroundStyle(item.isActive && left > 0 ? .purple : .secondary)
+            .foregroundStyle(item.isActive && left > 0 ? Color.purple : Color.secondary)
         }
 
         if item.isActive && left > 0, let owner = accounts.state.active {

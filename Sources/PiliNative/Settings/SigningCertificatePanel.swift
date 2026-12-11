@@ -245,7 +245,7 @@ struct SigningCertificatePanel: View {
         HStack {
           Text("目标 Bundle ID").foregroundStyle(.secondary)
           Spacer()
-          Text(previewID).font(.footnote.monospaced()).foregroundStyle(ok ? .secondary : .red)
+          Text(previewID).font(.footnote.monospaced()).foregroundStyle(ok ? Color.secondary : Color.red)
         }
         if !ok {
           Text("当前描述文件（\(cert.bundleIdentifierPattern)）不覆盖该 Bundle ID，请改为自定义或更换通配符描述文件。")
@@ -311,7 +311,6 @@ struct SigningCertificatePanel: View {
     )
   }
 
-  @ViewBuilder
   private func statusBadge(_ cert: StoredSigningCertificate) -> some View {
     let text: String
     let color: Color

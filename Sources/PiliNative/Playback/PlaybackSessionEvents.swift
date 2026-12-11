@@ -16,6 +16,7 @@ import UIKit
         MainActor.assumeIsolated { receive(event) }
       })
     }
+    #if compiler(>=6.4)
     if #available(iOS 27, *) {
       observe(AVAudioSession.didBecomeInactiveNotification) { n in
         guard let state = n.userInfo?[AVAudioSession.deactivationContextKey]
@@ -29,24 +30,32 @@ import UIKit
         return .recommendation(advice?.recommendation == .shouldResume)
       }
     } else {
-      observe(AVAudioSession.interruptionNotification) { n in
-        guard let code = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber,
-          let kind = AVAudioSession.InterruptionType(rawValue: code.uintValue) else { return nil }
-        switch kind {
-        case .began:
-          if let reason = n.userInfo?[AVAudioSessionInterruptionReasonKey] as? NSNumber,
-            reason.uintValue != AVAudioSession.InterruptionReason.default.rawValue { return .outputLost }
-          return .systemInterruption
-        case .ended:
-          let flags = (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.uintValue ?? 0
-          return .recommendation(AVAudioSession.InterruptionOptions(rawValue: flags).contains(.shouldResume))
-        @unknown default: return nil
-        }
-      }
+      observeLegacyInterruptions(observe)
     }
+    #else
+    observeLegacyInterruptions(observe)
+    #endif
     observe(AVAudioSession.routeChangeNotification) { n in
       (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue
         == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue ? .outputLost : nil
+    }
+  }
+  private func observeLegacyInterruptions(
+    _ observe: (Notification.Name, @escaping (Notification) -> Signal?) -> Void
+  ) {
+    observe(AVAudioSession.interruptionNotification) { n in
+      guard let code = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber,
+        let kind = AVAudioSession.InterruptionType(rawValue: code.uintValue) else { return nil }
+      switch kind {
+      case .began:
+        if let reason = n.userInfo?[AVAudioSessionInterruptionReasonKey] as? NSNumber,
+          reason.uintValue != AVAudioSession.InterruptionReason.default.rawValue { return .outputLost }
+        return .systemInterruption
+      case .ended:
+        let flags = (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.uintValue ?? 0
+        return .recommendation(AVAudioSession.InterruptionOptions(rawValue: flags).contains(.shouldResume))
+      @unknown default: return nil
+      }
     }
   }
   func close() {

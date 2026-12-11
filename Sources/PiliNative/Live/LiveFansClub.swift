@@ -463,7 +463,7 @@ struct LiveFansClubPanel: View {
                 Text(medal.anchorName.isEmpty ? "UID \(medal.targetUID)" : medal.anchorName)
                   .font(.footnote.weight(.medium)).foregroundStyle(.white).lineLimit(1)
                 Text(medal.isLighted ? "已点亮" : "未点亮")
-                  .font(.caption2).foregroundStyle(medal.isLighted ? .green : .secondary)
+                  .font(.caption2).foregroundStyle(medal.isLighted ? Color.green : Color.secondary)
               }
               Spacer()
               if let owner = accounts.state.active {

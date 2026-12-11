@@ -53,6 +53,26 @@ struct CreatorGuards: View {
     }
     let guard_top_list: [Row]?, has_more: Int?
   }
+  private var navigationTitleText: String {
+    let ownerPrefix = name.map { $0 + "的" } ?? ""
+    let countSuffix = total.map { "（" + String($0) + "）" } ?? ""
+    return ownerPrefix + "舰队" + countSuffix
+  }
+  private func guardTag(for level: Int?) -> String? {
+    switch level {
+    case 1: return "总督"
+    case 2: return "提督"
+    case 3: return "舰长"
+    default: return nil
+    }
+  }
+  private func guardColor(for level: Int?) -> Color {
+    switch level {
+    case 1: return .red
+    case 2: return .purple
+    default: return .blue
+    }
+  }
   var body: some View {
     PageList(empty: "暂无大航海成员", autoMore: true) { cursor in
       let page = Int(cursor ?? "1") ?? 1
@@ -60,7 +80,12 @@ struct CreatorGuards: View {
         "/xlive/app-ucenter/v1/guard/MainGuardCardAll",
         ["page": String(page), "page_size": "20", "ruid": String(mid)],
         host: "api.live.bilibili.com", expectedAccount: accounts.state.active ?? "", as: Payload.self)
-      return Page(items: (r.guard_top_list ?? []).enumerated().map { Ranked(rank: (page - 1) * 20 + $0.offset + 1, member: $0.element) }, next: r.has_more == 1 && !(r.guard_top_list ?? []).isEmpty ? String(page + 1) : nil)
+      let rows = r.guard_top_list ?? []
+      let ranked: [Ranked] = rows.enumerated().map {
+        Ranked(rank: (page - 1) * 20 + $0.offset + 1, member: $0.element)
+      }
+      let nextPage: String? = (r.has_more == 1 && !rows.isEmpty) ? String(page + 1) : nil
+      return Page(items: ranked, next: nextPage)
     } row: { entry in
       let r = entry.member
       PlainRowLink {
@@ -68,9 +93,9 @@ struct CreatorGuards: View {
       } label: {
         RankedPersonRow(
           rank: entry.rank, avatar: r.face.flatMap(httpsURL), name: r.username ?? "用户",
-          tag: r.guard_level.flatMap { [1: "总督", 2: "提督", 3: "舰长"][$0] },
-          tagColor: r.guard_level == 1 ? .red : r.guard_level == 2 ? .purple : .blue)
+          tag: guardTag(for: r.guard_level),
+          tagColor: guardColor(for: r.guard_level))
       }
-    }.id(accounts.state.active).navigationTitle((name.map { $0 + "的" } ?? "") + "舰队" + (total.map { "（" + String($0) + "）" } ?? ""))
+    }.id(accounts.state.active).navigationTitle(navigationTitleText)
   }
 }

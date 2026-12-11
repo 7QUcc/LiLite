@@ -193,14 +193,19 @@ struct ProfileFullHistory: View {
   }
   private var identity: String { uid + ":" + category + ":" + term + ":" + String(revision) }
   private var categories: some View {
-    ChipBar(
-      items: ["all"] + tabs.map(\.type),
-      selection: Binding(get: { category }, set: { next in
+    let items: [String] = ["all"] + tabs.map(\.type)
+    let selection = Binding<String>(
+      get: { category },
+      set: { next in
         guard next != category else { return }
         category = next
         reset()
-      }),
-      title: { type in type == "all" ? "全部" : tabs.first { $0.type == type }?.name ?? type })
+      }
+    )
+    return ChipBar(items: items, selection: selection) { type in
+      if type == "all" { return "全部" }
+      return tabs.first { $0.type == type }?.name ?? type
+    }
   }
   private func setTerm(_ text: String) {
     let next = text.trimmingCharacters(in: .whitespacesAndNewlines)

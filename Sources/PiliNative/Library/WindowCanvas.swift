@@ -44,6 +44,7 @@ import UIKit
 /// iOS 27.1). Inactive while the device lies flat, so layouts only change in a folded posture.
 enum DeviceFold {
   static func division(in proxy: GeometryProxy) -> CGRect? {
+    #if compiler(>=6.4)
     if #available(iOS 27.1, *) {
       // While the device folds shut, the regions arrive for a moment from the screen being left,
       // some a quarter turn out: a 669 pt fold across the 466 pt outer screen laid the video
@@ -55,6 +56,7 @@ enum DeviceFold {
         $0.isActive && $0.frame.minX >= -slack && $0.frame.maxX <= proxy.size.width + slack
       }?.frame
     }
+    #endif
     return nil
   }
 }

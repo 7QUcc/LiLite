@@ -609,7 +609,7 @@ struct LiveGiftPanel: View {
     let owner = accounts.state.active
     do {
       async let catalogTask = BiliAPI.shared.fetchLiveGiftCatalog(room: room.room_id, owner: owner)
-      async let walletTask: LiveWalletBalance? = owner.map { try? await BiliAPI.shared.fetchLiveWallet(owner: $0) } ?? nil
+      async let walletTask: LiveWalletBalance? = fetchOptionalWallet(owner)
       let (loadedTabs, loadedBag) = try await catalogTask
       let loadedWallet = await walletTask
       guard !Task.isCancelled else { return }
@@ -624,6 +624,11 @@ struct LiveGiftPanel: View {
         self.error = error.localizedDescription
       }
     }
+  }
+
+  private func fetchOptionalWallet(_ owner: String?) async -> LiveWalletBalance? {
+    guard let owner, !owner.isEmpty else { return nil }
+    return try? await BiliAPI.shared.fetchLiveWallet(owner: owner)
   }
 
   private func performSend(item: LiveGiftItem, count: Int) {

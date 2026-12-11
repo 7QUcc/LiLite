@@ -395,7 +395,7 @@ struct LivePredictionPanel: View {
           Spacer(minLength: 8)
           Text(card.status == 1 && left > 0 ? String(format: "%02d:%02d", left / 60, left % 60) : card.statusText)
             .font(.caption.monospacedDigit().weight(.semibold))
-            .foregroundStyle(card.status == 1 && left > 0 ? .cyan : .secondary)
+            .foregroundStyle(card.status == 1 && left > 0 ? Color.cyan : Color.secondary)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(.white.opacity(0.09), in: Capsule())
         }

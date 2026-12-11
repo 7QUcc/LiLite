@@ -31,8 +31,12 @@ import UIKit
     surface.moved = { [weak self] in self?.visibility() }
     let n = NotificationCenter.default
     let inactiveSession: Notification.Name
+    #if compiler(>=6.4)
     if #available(iOS 27, *) { inactiveSession = AVAudioSession.didBecomeInactiveNotification }
     else { inactiveSession = AVAudioSession.interruptionNotification }
+    #else
+    inactiveSession = AVAudioSession.interruptionNotification
+    #endif
     for name in [
       UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification,
       UIApplication.didReceiveMemoryWarningNotification, AVAudioSession.routeChangeNotification,

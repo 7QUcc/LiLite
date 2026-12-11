@@ -165,7 +165,7 @@ struct VersionPanel: View {
         LabeledContent("轻哩 LiLite", value: UpstreamRelease.pinned)
         LabeledContent("当前更新源", value: certStore.config.normalizedRepository ?? SigningUpdateConfig.defaultRepository)
       }
-      Section("证书与一键签名安装") {
+      Section {
         NavigationLink {
           SigningCertificatePanel()
         } label: {
@@ -175,7 +175,7 @@ struct VersionPanel: View {
             Spacer()
             if let cert = certStore.certificate {
               Text(cert.isExpired ? "已过期" : "剩余 \(cert.daysRemaining) 天")
-                .foregroundStyle(cert.isExpired ? .red : .secondary)
+                .foregroundStyle(cert.isExpired ? Color.red : Color.secondary)
                 .font(.footnote)
             } else {
               Text("未上传").foregroundStyle(.secondary).font(.footnote)
@@ -198,6 +198,8 @@ struct VersionPanel: View {
         }
         .disabled(updater.stage.isBusy || certStore.certificate == nil || certStore.certificate?.isExpired == true)
         .settingAnchor("VersionPanel/一键获取最新版本并签名安装")
+      } header: {
+        Text("证书与一键签名安装")
       } footer: {
         if certStore.certificate == nil {
           Text("请先在「签名证书设置」中导入 .p12 与 .mobileprovision 文件，即可一键拉取最新版 IPA 并自动签名安装。")

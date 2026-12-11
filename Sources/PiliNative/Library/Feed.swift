@@ -227,12 +227,16 @@ struct FeedView: View {
         .onGeometryChange(for: FeedHeaderInsets.self) { proxy in
           // Scaled, the regions come in unscaled coordinates: the Dynamic Island landed inside
           // the header and pushed it, with the feed under it, off to the right edge.
+          #if compiler(>=6.4)
           guard #available(iOS 27.1, *), !interfaceScaled else { return FeedHeaderInsets(width: proxy.size.width) }
           var insets = FeedHeaderInsets.avoiding(width: proxy.size.width, height: headerHeight + top,
             divisions: proxy.reservedRegions(kind: .division).filter(\.isActive).map(\.frame),
             occlusions: proxy.reservedRegions(kind: .occlusion).filter(\.isActive).map(\.frame))
           insets.width = proxy.size.width
           return insets
+          #else
+          return FeedHeaderInsets(width: proxy.size.width)
+          #endif
         } action: { next in
           // While an iPhone Duo folds or unfolds, the regions arrive for a moment from the screen
           // being left (or turned a quarter): the header jumped to one half, then 124 pt right,

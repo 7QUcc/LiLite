@@ -66,8 +66,9 @@ jobs:
           python3 -m pip install --user --break-system-packages jinja2 || true
           /usr/bin/python3 -m pip install --user jinja2 || true
 
-      - name: Cache MediaKit & Firebase dependencies
-        uses: actions/cache@v4
+      - name: Restore MediaKit & Firebase cache
+        id: media-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/piliplus-native
@@ -80,6 +81,15 @@ jobs:
         run: |
           chmod +x build.sh MediaKit/*.sh
           ./build.sh --release
+
+      - name: Save MediaKit & Firebase cache
+        if: always() && steps.media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/piliplus-native
+            ~/.cache/lilite-firebase
+          key: ${{ runner.os }}-media-firebase-v1-${{ hashFiles('MediaKit/build-*', 'Tools/firebase_sdk.py') }}
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4

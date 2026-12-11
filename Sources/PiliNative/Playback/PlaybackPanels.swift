@@ -535,7 +535,11 @@ private struct PlayerPageHeaderButtons: View {
 /// vertical bar beside the player.
 private struct HorizontalBarsOnly: ViewModifier {
   func body(content: Content) -> some View {
+    #if compiler(>=6.4)
     if #available(iOS 27.1, *) { content.toolbarVerticalBehavior(.disabled) } else { content }
+    #else
+    content
+    #endif
   }
 }
 
