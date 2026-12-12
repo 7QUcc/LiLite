@@ -475,19 +475,21 @@ struct LivePlayer: View {
     return nil
   }
   private func closePanel(_ panel: RoomPanel) {
-    switch panel {
-    case .actions: selectedMessage = nil
-    case .lottery: showLottery = false
-    case .gifts: showGifts = false
-    case .prediction: showPrediction = false
-    case .fansClub: showFansClub = false
-    case .ranks: ranks = false
-    case .paid: showPaid = false
-    case .paidSettings: paidSettings = false
-    case .shield: editShield = false
-    case .facts: showFacts = false
-    case .sleep: sleepTimer = false
-    case .chat: expandedChat = false
+    withAnimation(.snappy(duration: 0.28)) {
+      switch panel {
+      case .actions: selectedMessage = nil
+      case .lottery: showLottery = false
+      case .gifts: showGifts = false
+      case .prediction: showPrediction = false
+      case .fansClub: showFansClub = false
+      case .ranks: ranks = false
+      case .paid: showPaid = false
+      case .paidSettings: paidSettings = false
+      case .shield: editShield = false
+      case .facts: showFacts = false
+      case .sleep: sleepTimer = false
+      case .chat: expandedChat = false
+      }
     }
   }
   @ViewBuilder private func panelContent(_ panel: RoomPanel) -> some View {
@@ -545,23 +547,15 @@ struct LivePlayer: View {
   @ViewBuilder private func panelLayer(w: CGFloat, h: CGFloat, picture: CGSize, wide: Bool, portraitStream: Bool) -> some View {
     if let panel = roomPanel {
       let rect = panelFrame(w: w, h: h, picture: picture, wide: wide, portraitStream: portraitStream)
-      ZStack(alignment: .topLeading) {
-        if enlarged {
-          Color.black.opacity(0.001)
-            .frame(width: w, height: h)
-            .contentShape(Rectangle())
-            .onTapGesture { closePanel(panel) }
-            .accessibilityLabel("关闭面板")
-        }
-        LiveRoomPanelFrame(title: panelTitle(panel), side: enlarged || wide, close: { closePanel(panel) }) {
-          panelContent(panel)
-        }
-        .environment(\.roomPanelClose, StableAction(panelToken) { _ in closePanel(panel) })
-        .frame(width: rect.width, height: rect.height)
-        .offset(x: rect.minX, y: rect.minY)
+      LiveRoomPanelFrame(title: panelTitle(panel), side: enlarged || wide, close: { closePanel(panel) }) {
+        panelContent(panel)
       }
-      .transition(.move(edge: enlarged || wide ? .trailing : .bottom))
+      .environment(\.roomPanelClose, StableAction(panelToken) { _ in closePanel(panel) })
+      .frame(width: rect.width, height: rect.height)
+      .offset(x: rect.minX, y: rect.minY)
       .id(panel)
+      .transition(.move(edge: enlarged || wide ? .trailing : .bottom))
+      .zIndex(10)
     }
   }
   /// The input bar, or while writing, the composer in its place (the keyboard lifts it).
@@ -823,10 +817,20 @@ struct LivePlayer: View {
       if enlarged, keyboardChat, let room = identity?.room_id {
         composerBar(room: room).frame(width: w).frame(maxHeight: .infinity, alignment: .bottom)
       }
+      if enlarged, let panel = roomPanel {
+        Color.black.opacity(0.001)
+          .frame(width: w, height: h + bottomInset)
+          .contentShape(Rectangle())
+          .onTapGesture { closePanel(panel) }
+          .accessibilityLabel("关闭面板")
+          .transition(.opacity)
+          .zIndex(9)
+      }
       panelLayer(w: w, h: h + bottomInset, picture: CGSize(width: picture.width + (wide ? gap : 0), height: picture.height + (wide ? 0 : gap)),
         wide: wide, portraitStream: portraitStream)
+      .zIndex(10)
     }
-    .animation(.snappy(duration: 0.3), value: roomPanel)
+    .animation(.snappy(duration: 0.28), value: roomPanel)
     .animation(.snappy(duration: 0.25), value: keyboardChat)
     .frame(width: w, height: h)
     .onPreferenceChange(PlayerControlsVisibleKey.self) { [chrome] shown in
