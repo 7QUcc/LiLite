@@ -36,30 +36,32 @@ extension BiliAPI {
       }
     }
     if let area {
-      struct List: Decodable {
-        let list: [LiveRoom]?, count: Int?, new_tags: [LiveDirectoryPage.Tag]?
-      }
-      query["parent_area_id"] = String(area)
-      query["area_id"] = child ?? "0"
-      query["page_size"] = "20"
-      query["sort_type"] = sort
-      query["tag_version"] = "1"
-      let r = try await read(
-        "/xlive/app-interface/v2/second/getList", query, host: Self.liveHost,
-        expectedAccount: owner ?? "", as: List.self)
-      let rows = stamp(r.list ?? [])
-      let more = !rows.isEmpty && (r.count.map { page * 20 < $0 } ?? (rows.count == 20))
+      let pageData = try await areaRoomList(parent: area, area: child, page: page, sort: sort)
       return .init(
-        page: .init(items: rows, next: more ? String(page + 1) : nil), tags: r.new_tags ?? [])
+        page: .init(items: stamp(pageData.items), next: pageData.next),
+        tags: [])
     }
-    let data = try await read(
-      "/xlive/app-interface/v2/index/feed", query, host: Self.liveHost,
-      expectedAccount: owner ?? "", as: LiveFeedCards.self)
-    return .init(
-      page: .init(
-        items: stamp(data.card_list.compactMap(\.room)),
-        next: data.has_more == 1 ? String(page + 1) : nil),
-      followed: data.card_list.flatMap(\.followed), areas: data.card_list.flatMap(\.areas))
+    query["build"] = "82000100"
+    query["network"] = "wifi"
+    query["scale"] = "3"
+    query["relation_page"] = query["relation_page"] ?? "1"
+    do {
+      let data = try await read(
+        "/xlive/app-interface/v2/index/feed", query, host: Self.liveHost,
+        expectedAccount: owner ?? "", as: LiveFeedCards.self)
+      let items = stamp(data.card_list.compactMap(\.room))
+      if !items.isEmpty || page > 1 {
+        return .init(
+          page: .init(
+            items: items,
+            next: data.has_more == 1 ? String(page + 1) : nil),
+          followed: data.card_list.flatMap(\.followed), areas: data.card_list.flatMap(\.areas))
+      }
+    } catch {
+      if Task.isCancelled { throw error }
+    }
+    let fallback = try await rooms(area: nil, child: nil, page: page)
+    return .init(page: .init(items: stamp(fallback.items), next: fallback.next))
   }
   func liveFeedback(_ room: LiveRoom, reason: LiveFeedbackGroup.Reason, owner: String) async throws
   {

@@ -217,10 +217,23 @@ struct LiveChatLine: View {
   @ViewBuilder private var message: some View {
     let name = line.name + (line.repliedName.map { " 回复 @" + $0 } ?? "") + "："
     if line.emote != nil || !line.inlineEmotes.isEmpty {
-      HStack(alignment: .firstTextBaseline, spacing: 2) {
-        Text(name).foregroundStyle(.white.opacity(0.55))
-        ReplyRichText(nodes: LiveMessageRow(line: line).nodes, permitsPreview: false)
-          .foregroundStyle(.white.opacity(0.93))
+      let nodes = LiveMessageRow(line: line).nodes
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: line.emote != nil ? .center : .firstTextBaseline, spacing: 3) {
+          Text(name)
+            .foregroundStyle(.white.opacity(0.55))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+          ReplyRichText(nodes: nodes, permitsPreview: false)
+            .foregroundStyle(.white.opacity(0.93))
+        }
+        VStack(alignment: .leading, spacing: 4) {
+          Text(name)
+            .foregroundStyle(.white.opacity(0.55))
+            .fixedSize(horizontal: false, vertical: true)
+          ReplyRichText(nodes: nodes, permitsPreview: false)
+            .foregroundStyle(.white.opacity(0.93))
+        }
       }
       .font(.system(size: 14))
     } else {
@@ -468,14 +481,15 @@ struct LiveRoomPanelFrame<Content: View>: View {
         Button(action: close) {
           Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
             .frame(width: 30, height: 30)
-            .background(.white.opacity(0.1), in: Circle())
-            .contentShape(Circle())
+            .background(.white.opacity(0.12), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("关闭")
       }
       .foregroundStyle(.white)
-      .padding(.leading, 16).padding(.trailing, 12)
+      .padding(.leading, 16).padding(.trailing, 4)
       .frame(height: 50)
       .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5) }
       content()

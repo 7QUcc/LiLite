@@ -47,7 +47,9 @@ actor BiliAPI {
     c.queryItems = query.sorted { $0.key < $1.key }.map(URLQueryItem.init)
     guard let url = c.url else { throw URLError(.badURL) }
     var req = URLRequest(url: url, timeoutInterval: 18)
-    req.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+    req.setValue(
+      host == "api.live.bilibili.com" ? "https://live.bilibili.com/" : "https://www.bilibili.com/",
+      forHTTPHeaderField: "Referer")
     req.setValue(agent, forHTTPHeaderField: "User-Agent")
     if cacheVideoIdentity {
       guard host == "api.bilibili.com", expectedAccount != nil,
@@ -111,6 +113,9 @@ actor BiliAPI {
   private struct Status: Decodable {
     let code: Int
     let message: String?
+  }
+  func invalidateWBIKey() {
+    key = nil
   }
   func sign(_ query: [String: String]) async throws -> [String: String] {
     let mix: String

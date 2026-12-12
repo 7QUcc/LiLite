@@ -282,10 +282,29 @@ struct LivePlayer: View {
           }
       }
     } else if let error = error ?? transport.issue {
-      Text(error).padding()
-      Button("重新连接") { reload += 1 }.padding(.horizontal)
+      VStack(spacing: 12) {
+        Text(error)
+          .font(.subheadline)
+          .foregroundStyle(.white.opacity(0.85))
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 20)
+        Button {
+          reload += 1
+        } label: {
+          Label("重新连接", systemImage: "arrow.clockwise")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.accentColor, in: Capsule())
+        }
+        .buttonStyle(.plain)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
-      ProgressView().frame(maxWidth: .infinity, minHeight: 130)
+      ProgressView()
+        .tint(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
   /// 更多 at the end of the input bar: everything the room page used to lay out as a row of
@@ -526,12 +545,21 @@ struct LivePlayer: View {
   @ViewBuilder private func panelLayer(w: CGFloat, h: CGFloat, picture: CGSize, wide: Bool, portraitStream: Bool) -> some View {
     if let panel = roomPanel {
       let rect = panelFrame(w: w, h: h, picture: picture, wide: wide, portraitStream: portraitStream)
-      LiveRoomPanelFrame(title: panelTitle(panel), side: enlarged || wide, close: { closePanel(panel) }) {
-        panelContent(panel)
+      ZStack(alignment: .topLeading) {
+        if enlarged {
+          Color.black.opacity(0.001)
+            .frame(width: w, height: h)
+            .contentShape(Rectangle())
+            .onTapGesture { closePanel(panel) }
+            .accessibilityLabel("关闭面板")
+        }
+        LiveRoomPanelFrame(title: panelTitle(panel), side: enlarged || wide, close: { closePanel(panel) }) {
+          panelContent(panel)
+        }
+        .environment(\.roomPanelClose, StableAction(panelToken) { _ in closePanel(panel) })
+        .frame(width: rect.width, height: rect.height)
+        .offset(x: rect.minX, y: rect.minY)
       }
-      .environment(\.roomPanelClose, StableAction(panelToken) { _ in closePanel(panel) })
-      .frame(width: rect.width, height: rect.height)
-      .offset(x: rect.minX, y: rect.minY)
       .transition(.move(edge: enlarged || wide ? .trailing : .bottom))
       .id(panel)
     }
@@ -811,10 +839,15 @@ struct LivePlayer: View {
     .background { if !enlarged { LiveRoomBackdrop(url: header?.room_info?.cover.flatMap(httpsURL)) } }
     .environment(\.colorScheme, enlarged ? colorScheme : .dark)
     }.overlay(alignment:.topTrailing){
-      if enlarged && (allowLock || locked) {
-        Button {TouchFeedback.light(); locked.toggle()} label:{
+      if enlarged && roomPanel == nil && (allowLock || locked) {
+        let lockButton = Button {TouchFeedback.light(); locked.toggle()} label:{
           Image(systemName:locked ? "lock.fill":"lock.open").padding(9).foregroundStyle(.white).background(.black.opacity(0.6),in:Circle())
         }.accessibilityLabel(locked ? "解锁播放控件":"锁定播放控件").padding(6)
+        if locked {
+          lockButton
+        } else {
+          lockButton.modifier(LiveChromeFade(chrome: chrome))
+        }
       }
     }.background {
       if enlarged {TheaterGeometry(mode:FullscreenMode(rawValue:orientation) ?? .video,size:player?.currentItem?.presentationSize ?? .zero).allowsHitTesting(false)}

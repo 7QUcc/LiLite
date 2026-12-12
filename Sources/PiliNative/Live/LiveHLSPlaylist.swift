@@ -48,11 +48,20 @@ struct LiveHLSPlaylist {
     else { return nil }
     return host + ":" + String(u.port ?? 443)
   }
+  private static let trustedCDNSuffixes = [
+    ".bilivideo.com", ".bilivideo.cn", ".hdslb.com", ".szbdyd.com", ".akamaized.net",
+  ]
+  static func isAllowed(_ u: URL, origins: Set<String>) -> Bool {
+    guard let key = origin(u) else { return false }
+    if origins.contains(key) { return true }
+    guard let host = u.host?.lowercased() else { return false }
+    return trustedCDNSuffixes.contains { host.hasSuffix($0) }
+  }
   static func url(_ raw: String, base: URL, origins: Set<String>) throws -> URL {
     guard !raw.isEmpty, raw.utf8.count <= 8192, !raw.contains("{$"),
       !raw.utf8.contains(where: { $0 < 32 || $0 == 127 }),
-      let url = URL(string: raw, relativeTo: base)?.absoluteURL, let host = origin(url),
-      origins.contains(host)
+      let url = URL(string: raw, relativeTo: base)?.absoluteURL,
+      isAllowed(url, origins: origins)
     else { throw LivePlaylistError.malformed }
     return url
   }

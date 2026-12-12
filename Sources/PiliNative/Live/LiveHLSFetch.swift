@@ -59,7 +59,7 @@ final class LiveHLSFetch: CertificateSessionDelegate, URLSessionDataDelegate, @u
   }
   func read(_ resource: LiveHLSPlaylist.Resource, limit: Int) async throws -> Body {
     try Task.checkCancellation()
-    guard let h = LiveHLSPlaylist.origin(resource.url), origins.contains(h), limit > 0,
+    guard LiveHLSPlaylist.isAllowed(resource.url, origins: origins), limit > 0,
       limit <= 32 * 1024 * 1024,
       resource.bytes.map({ $0.count <= limit }) ?? true
     else { throw LivePlaylistError.malformed }
@@ -110,7 +110,7 @@ final class LiveHLSFetch: CertificateSessionDelegate, URLSessionDataDelegate, @u
     _ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection res: HTTPURLResponse,
     newRequest r: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
   ) {
-    guard let dest = r.url, LiveHLSPlaylist.origin(dest).map(origins.contains) == true else {
+    guard let dest = r.url, LiveHLSPlaylist.isAllowed(dest, origins: origins) else {
       completionHandler(nil)
       return
     }
@@ -130,7 +130,7 @@ final class LiveHLSFetch: CertificateSessionDelegate, URLSessionDataDelegate, @u
       completionHandler(.cancel)
     }
     guard let h = response as? HTTPURLResponse, let url = h.url,
-      LiveHLSPlaylist.origin(url).map(origins.contains) == true
+      LiveHLSPlaylist.isAllowed(url, origins: origins)
     else {
       no(LivePlaylistError.malformed)
       return

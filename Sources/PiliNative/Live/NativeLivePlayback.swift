@@ -107,7 +107,12 @@ import SwiftUI
       return
     }
     let pref = LiveFormat(UserDefaults.standard.stringArray(forKey: "live.stream"))
-    start(format: variants.first(where: { $0.id == pref })?.id ?? first.id, line: 0)
+    let preferredDefault =
+      variants.first(where: { $0.id.proto == "http_hls" && $0.id.format == "fmp4" && $0.id.codec == "avc" })
+      ?? variants.first(where: { $0.id.proto == "http_hls" && $0.id.format == "ts" && $0.id.codec == "avc" })
+      ?? variants.first(where: { $0.id.proto == "http_hls" })
+      ?? first
+    start(format: variants.first(where: { $0.id == pref })?.id ?? preferredDefault.id, line: 0)
   }
   func choose(_ f: LiveFormat, _ line: Int = 0, persist: Bool = true) {
     guard variants.contains(where: { $0.id == f }) else { return }
@@ -173,7 +178,15 @@ import SwiftUI
               }
               try Task.checkCancellation()
               guard epoch == stamp else { return }
-              let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: [HTTPCookie]()])
+              var assetOptions: [String: Any] = [AVURLAssetHTTPCookiesKey: [HTTPCookie]()]
+              if url.scheme?.lowercased() == "https" {
+                assetOptions["AVURLAssetHTTPHeaderFieldsKey"] = [
+                  "Referer": "https://live.bilibili.com/\(room)",
+                  "User-Agent":
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1",
+                ]
+              }
+              let asset = AVURLAsset(url: url, options: assetOptions)
               MediaCertificatePolicy.apply(to: asset)
               let item = AVPlayerItem(asset: asset)
               let p = AVPlayer(playerItem: item)
@@ -233,7 +246,7 @@ import SwiftUI
                   last = clock.now
                   continue
                 }
-                if last.duration(to: clock.now) > .seconds(hasMoved ? 18 : 16) { break }
+                if last.duration(to: clock.now) > .seconds(hasMoved ? 18 : 10) { break }
               }
             } catch let e as LivePlaylistError {
               guard epoch == stamp, !Task.isCancelled else { return }
@@ -257,16 +270,14 @@ import SwiftUI
                 return
               case .denied(let code):
                 clearPlayer()
-                issue = LiveAccessRefused(code: code).localizedDescription
-                return
+                reason = LiveAccessRefused(code: code).localizedDescription
               case .separateAudio: reason = e.localizedDescription
               default: break
               }
             } catch let refusal as LiveAccessRefused {
               guard epoch == stamp, !Task.isCancelled else { return }
               clearPlayer()
-              issue = refusal.localizedDescription
-              return
+              reason = refusal.localizedDescription
             } catch { if epoch != stamp || Task.isCancelled { return } }
           }
         }
