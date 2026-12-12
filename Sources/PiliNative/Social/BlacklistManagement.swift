@@ -146,6 +146,7 @@ private struct OnlineCreatorBlockList: View {
       }.swipeActions(allowsFullSwipe: false) { Button("移出黑名单", role: .destructive) { removing = user } }
         .contextMenu { Button("移出黑名单", role: .destructive) { removing = user } }
     }.id(revision).disabled(busy)
+      .background { LeadingEdgeNavigation(fullWidth: true).frame(width: 0, height: 0) }
       .navigationDestination(item: $selectedCreator) { person in
         CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
       }

@@ -47,6 +47,8 @@ struct SharedFollowing: View {
         CreatorLink(person: person) { selectedCreator = person }
       }
     }.navigationTitle(navigationTitleText)
+    .navigationBarTitleDisplayMode(.inline)
+    .background { LeadingEdgeNavigation(fullWidth: true).frame(width: 0, height: 0) }
     .navigationDestination(item: $selectedCreator) { person in
       CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
     }

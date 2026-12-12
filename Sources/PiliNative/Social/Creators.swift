@@ -128,6 +128,7 @@ struct RelationsList: View {
     }
     .id("\(query):\(revision):\(fans || !query.isEmpty ? 0 : order):\(accounts.state.active ?? "")")
     .navigationTitle((remoteName.map { $0 + "的" } ?? "") + (fans ? "粉丝" : "关注"))
+    .navigationBarTitleDisplayMode(.inline)
     .task(id: uid + ":" + (accounts.state.active ?? "")) {
       let actor = accounts.state.active
       remoteName = nil
@@ -156,6 +157,7 @@ struct RelationsList: View {
       removing = nil
       selectedCreator = nil
     }
+    .background { LeadingEdgeNavigation(fullWidth: true).frame(width: 0, height: 0) }
     Group {
       if fans {
         list
@@ -310,7 +312,9 @@ private struct FollowGroupMembers: View {
     }
     .id(order)
     .navigationTitle(group.name ?? "分组")
+    .navigationBarTitleDisplayMode(.inline)
     .toolbar { FollowSortMenu(order: $order) }
+    .background { LeadingEdgeNavigation(fullWidth: true).frame(width: 0, height: 0) }
     .navigationDestination(item: $selectedCreator) { person in
       CreatorSpace(mid: person.mid, name: person.uname ?? "用户空间")
     }
